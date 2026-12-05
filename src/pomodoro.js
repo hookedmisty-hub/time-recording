@@ -1,0 +1,111 @@
+import {calendarDate} from './historyCalendar.js'
+
+export const POMODORO_PHASES={
+ focus:{label:'专注',minutes:25},
+ shortBreak:{label:'短休息',minutes:5},
+ longBreak:{label:'长休息',minutes:15},
+}
+
+const duration=phase=>POMODORO_PHASES[phase].minutes*60_000
+const freshPhase=(timer,phase)=>({...timer,phase,remainingMs:duration(phase),deadline:null,focusId:null,lastFinished:null})
+
+export function initialPomodoro(){
+ return freshPhase({completed:0,completedFocusId:null},'focus')
+}
+
+export const pomodoroRemaining=(timer,now)=>timer.deadline===null?timer.remainingMs:Math.max(0,timer.deadline-now)
+
+export function settlePomodoro(timer,now){
+ if(timer.deadline===null||timer.deadline>now)return timer
+ if(timer.phase!=='focus')return {...freshPhase(timer,'focus'),lastFinished:timer.phase}
+ const completed=timer.completed+1
+ const phase=completed%4===0?'longBreak':'shortBreak'
+ return {...freshPhase(timer,phase),completed,completedFocusId:timer.focusId??null,
+  completedFocusAt:timer.deadline,lastFinished:'focus'}
+}
+
+export function restorePomodoro(value,now){
+ if(!value||!Object.hasOwn(POMODORO_PHASES,value.phase)||
+  !Number.isSafeInteger(value.remainingMs)||value.remainingMs<=0||value.remainingMs>duration(value.phase)||
+  !(value.deadline===null||Number.isSafeInteger(value.deadline)&&value.deadline>0)||
+  !Number.isSafeInteger(value.completed)||value.completed<0||
+  !(value.lastFinished===null||Object.hasOwn(POMODORO_PHASES,value.lastFinished)))return initialPomodoro()
+ const timer=Object.hasOwn(value,'completedFocusId')?value:{
+  ...value,
+  legacyCompleted:value.completed,
+  completedFocusId:null,
+  focusId:value.phase==='focus'&&value.deadline!==null?`previous-${value.deadline}-${value.remainingMs}`:null,
+ }
+ return settlePomodoro(timer,now)
+}
+
+export function updatePomodoro(timer,action,now){
+ const current=settlePomodoro(timer,now)
+ if(current!==timer)return current
+ switch(action.type){
+  case 'start':
+   return current.deadline!==null?current:{
+    ...current,deadline:now+current.remainingMs,lastFinished:null,
+    focusId:current.phase==='focus'?current.focusId??action.focusId:null,
+   }
+  case 'pause':
+   return current.deadline===null?current:{...current,remainingMs:pomodoroRemaining(current,now),deadline:null}
+  case 'reset':
+   return freshPhase(current,current.phase)
+  case 'selectPhase':
+   return Object.hasOwn(POMODORO_PHASES,action.phase)?freshPhase(current,action.phase):current
+  default:
+   return current
+ }
+}
+
+export const POMODORO_HISTORY_PREFIX='time-recording-pomodoro-history-v1:'
+const LEGACY_KEY_PREFIX=POMODORO_HISTORY_PREFIX+'previous:'
+const FOCUS_KEY_PREFIX=POMODORO_HISTORY_PREFIX+'focus:'
+const FOCUS_DAY_PREFIX=POMODORO_HISTORY_PREFIX+'day:'
+
+export function summarizePomodoros(storage){
+ let completed=0,previous=0
+ const byDate={}
+ for(let index=0;index<storage.length;index++){
+  const key=storage.key(index)
+  if(!key?.startsWith(POMODORO_HISTORY_PREFIX)||storage.getItem(key)!=='1')continue
+  if(key.startsWith(FOCUS_KEY_PREFIX)){
+   completed++
+   const day=storage.getItem(FOCUS_DAY_PREFIX+key.slice(FOCUS_KEY_PREFIX.length))
+   if(/^\d{4}-\d{2}-\d{2}$/.test(day))byDate[day]=(byDate[day]??0)+1
+  }
+  if(key.startsWith(LEGACY_KEY_PREFIX)){
+   const count=Number(key.slice(LEGACY_KEY_PREFIX.length))
+   if(Number.isSafeInteger(count))previous=Math.max(previous,count)
+  }
+ }
+ return {total:completed+previous,byDate}
+}
+
+export function savePomodoroHistory(storage,timer){
+ let changed=false
+ if(Number.isSafeInteger(timer.legacyCompleted)&&timer.legacyCompleted>0){
+  // Older tabs may have inherited the same tally, so use the highest previous tally.
+  const key=LEGACY_KEY_PREFIX+timer.legacyCompleted
+  if(storage.getItem(key)!=='1'){
+   storage.setItem(key,'1')
+   changed=true
+  }
+ }
+ if(typeof timer.completedFocusId==='string'&&timer.completedFocusId){
+  // Keep the completion marker readable by older tabs. Write its date before the marker.
+  const dayKey=FOCUS_DAY_PREFIX+timer.completedFocusId
+  const completedAt=new Date(timer.completedFocusAt)
+  if(Number.isFinite(timer.completedFocusAt)&&Number.isFinite(completedAt.getTime())&&storage.getItem(dayKey)===null){
+   storage.setItem(dayKey,calendarDate(completedAt))
+   changed=true
+  }
+  const key=FOCUS_KEY_PREFIX+timer.completedFocusId
+  if(storage.getItem(key)!=='1'){
+   storage.setItem(key,'1')
+   changed=true
+  }
+ }
+ return changed
+}

@@ -16,11 +16,12 @@ form label.midnight-option{display:flex;align-items:center;gap:8px}form .midnigh
 .project-stats{margin-top:22px}.project-filters{display:flex;gap:12px;flex-wrap:wrap}.project-filters label{display:grid;gap:7px;font-size:12px;color:#a9b6cc}.project-filters select,.project-filters input{background:#111a29;border:1px solid #34435d;border-radius:8px;color:#e7ecf6;padding:10px;color-scheme:dark;max-width:100%}.project-chart{margin-top:24px}.project-table-wrap{overflow-x:auto}.project-table{width:100%;border-collapse:collapse;font-size:12px;text-align:right;white-space:nowrap}.project-table th,.project-table td{padding:13px 12px;border-bottom:1px solid #27334a}.project-table th:first-child{text-align:left}.project-table thead{color:#8f9ab0}.project-table tbody th{font-weight:500}.project-table td{color:#c8d2e3}@media(max-width:650px){.project-filters label{flex:1;min-width:130px}}
 
 /* Daily overview and plan supporting panels */
-.overview-metrics{grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,2.35fr);margin-bottom:14px;gap:12px}
+.overview-metrics{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,2fr);margin-bottom:14px;gap:12px}
 .overview-metrics>:is(.metric,.daily-goal){padding:14px 16px}
 .overview-metrics .daily-goal-title{align-self:start}
 .overview-metrics .metric strong{font-size:24px;letter-spacing:0;margin:5px 0 0}
 .overview-metrics .metric small{display:block;margin-top:4px}
+.pomodoro-metric-count{color:#ff7868}
 .daily-goal{padding:12px 16px;margin-bottom:16px}
 .daily-goal-summary{--goal-heading-height:18px;display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) auto;align-items:center;gap:10px 18px}
 .daily-goal-title{display:flex;align-items:center;gap:10px;color:#9da9c1;font-size:13px;font-weight:400;line-height:var(--goal-heading-height)}
@@ -40,7 +41,7 @@ form label.midnight-option{display:flex;align-items:center;gap:8px}form .midnigh
 :is(.overview-metrics,.planlog-prep) .goal-form{grid-template-columns:repeat(2,minmax(0,1fr))}
 :is(.overview-metrics,.planlog-prep) .daily-goal-actions{grid-column:1/-1;justify-content:flex-end}
 @media(max-width:1000px){
- .overview-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .overview-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
  .overview-metrics>.daily-goal{grid-column:1/-1;padding:12px 16px}
  .overview-metrics .daily-goal-title{align-self:center}
 }
@@ -337,6 +338,26 @@ form label.midnight-option{display:flex;align-items:center;gap:8px}form .midnigh
 .header-controls{display:flex;flex-direction:column;align-items:flex-end;gap:12px;max-width:100%;margin-left:auto}
 .header-account{margin:0;color:#b9acd9;font-size:13px;line-height:1.5;text-align:right;overflow-wrap:anywhere;max-width:100%}
 .header-controls>.backup-actions{justify-content:flex-end}
+.pomodoro-trigger{white-space:nowrap}
+.pomodoro-trigger-time{color:#c4b5fd;font-variant-numeric:tabular-nums}
+.pomodoro-dialog{width:min(410px,calc(100% - 32px));color:#e8ecf5}
+.pomodoro-dialog::backdrop{background:#0b101bc9}
+.pomodoro-dialog .modal-header{margin-bottom:16px}
+.pomodoro-phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.app .pomodoro-phases>.secondary{min-height:36px;padding:6px 4px;font-size:12px}
+.pomodoro-phases>button[aria-pressed="true"]{border-color:#9077c6;background:#312748;color:#e2d6ff}
+.pomodoro-phases>button:disabled{cursor:default}
+.pomodoro-phases>button:disabled:not([aria-pressed="true"]){opacity:.45}
+.pomodoro-countdown{display:block;text-align:center;margin:17px 0 8px;font-size:clamp(44px,12vw,58px);line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums}
+.pomodoro-progress{display:block;width:100%;height:5px;border:0;border-radius:4px;overflow:hidden;background:#2a3750;accent-color:#a78bfa}
+.pomodoro-progress::-webkit-progress-bar{background:#2a3750}
+.pomodoro-progress::-webkit-progress-value{background:#a78bfa}
+.pomodoro-progress::-moz-progress-bar{background:#a78bfa}
+.pomodoro-summary{display:flex;justify-content:center;gap:6px 14px;flex-wrap:wrap;margin:12px 0 16px;text-align:center;color:#a9b6cc;font-size:12px}
+.pomodoro-summary strong{color:#c4b5fd}
+.pomodoro-completion{margin:10px 0 0;text-align:center;color:#c4b5fd;font-size:13px}
+.pomodoro-dialog .actions{justify-content:center;flex-wrap:wrap}
+.pomodoro-dialog .actions>.primary{min-width:80px}
 @media(max-width:650px){.header-controls{gap:10px}.header-account{font-size:12px}}
 
 .sidebar-account{margin-top:auto;padding:28px 15px 8px;color:#b9acd9;font-size:12px;line-height:1.6;overflow-wrap:anywhere}

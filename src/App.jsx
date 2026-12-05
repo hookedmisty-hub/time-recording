@@ -20,6 +20,7 @@ import DeliverableEditor from './DeliverableEditor.jsx'
 import ProjectStats from './ProjectStats.jsx'
 import DailyGoal from './DailyGoal.jsx'
 import RecordCalendar from './RecordCalendar.jsx'
+import PomodoroTimer, {PomodoroMetric} from './PomodoroTimer.jsx'
 import TodoList from './TodoList.jsx'
 import {TODO_KEY,loadTodos} from './todos.js'
 import Rewards, {RewardRules} from './Rewards.jsx'
@@ -350,7 +351,7 @@ function App(){
       <button className="nav-btn" onClick={()=>setShowAccount(true)}>账号与云同步</button>
     </div>
   </div></nav><div className="sidebar-bottom">{cloudSync.enabled?'本地保存 · 云同步已启用':'本地保存 · 云同步未启用'}<br/>{cloudSync.preview?'同步有待确认内容，请打开账号与云同步':'建议定期导出备份'}</div></aside>
-  <main className="main"><header><div><div className="eyebrow">PERSONAL TIME JOURNAL · V3.5</div><h1>{tab==='today'?'今日概览':tab==='planlog'?'今日计划':tab==='stats'?'统计分析':tab==='rewards'?'心愿奖励':tab==='deliverables'?'交付任务':'周月计划'}</h1><EditableSubtitle value={preferences.subtitle} onSave={savePreferences}/>{tab==='today'&&currentStreak>0&&<p className="streak-banner" role="status">已连续达标{currentStreak}天！</p>}</div><div className="header-controls"><div className="backup-actions">{tab==='rewards'&&<button className="secondary" onClick={()=>setShowRewardRules(true)}>查看规则</button>}{!(tab==='history'&&historyView==='week')&&<button className="primary" onClick={()=>openNew()}><Plus size={18}/> 添加记录</button>}</div></div></header>
+  <main className="main"><header><div><div className="eyebrow">PERSONAL TIME JOURNAL · V3.5</div><h1>{tab==='today'?'今日概览':tab==='planlog'?'今日计划':tab==='stats'?'统计分析':tab==='rewards'?'心愿奖励':tab==='deliverables'?'交付任务':'周月计划'}</h1><EditableSubtitle value={preferences.subtitle} onSave={savePreferences}/>{tab==='today'&&currentStreak>0&&<p className="streak-banner" role="status">已连续达标{currentStreak}天！</p>}</div><div className="header-controls"><div className="backup-actions"><PomodoroTimer available={tab==='today'||tab==='planlog'}/>{tab==='rewards'&&<button className="secondary" onClick={()=>setShowRewardRules(true)}>查看规则</button>}{!(tab==='history'&&historyView==='week')&&<button className="primary" onClick={()=>openNew()}><Plus size={18}/> 添加记录</button>}</div></div></header>
   {showAccount&&<CloudAccount sync={cloudSync} onClose={()=>setShowAccount(false)}/>}
   {cloudSync.externalChange&&<div className="overlay" style={{zIndex:1000}}><section className="modal" role="alertdialog" aria-label="另一标签页已更新账本"><h2>另一标签页已更新账本</h2><p>请刷新此页载入最新内容，避免旧页面覆盖新数据。尚未保存的表单输入会在刷新后丢失。</p><button className="primary" onClick={()=>window.location.reload()}>刷新并载入最新账本</button></section></div>}
   {showGuide&&<div className="overlay" onClick={e=>{if(e.target===e.currentTarget)setShowGuide(false)}}><section className="modal category-modal guide" role="dialog" aria-modal="true" aria-labelledby="guide-title" onKeyDown={e=>{if(e.key==='Escape')setShowGuide(false)}}>
@@ -393,6 +394,7 @@ function App(){
      <small>当日覆盖率 {Math.round(covered/DAY*100)}%</small>
     </div>
     <div className="metric"><span><BriefcaseBusiness size={17}/> {coreCategory.name}</span><strong>{pretty(research)}</strong><small>占已记录时间 {total?Math.round(research/total*100):0}%</small></div>
+    <PomodoroMetric date={date} today={today}/>
     <DailyGoal key={`${date}-${goalRevision}`} date={date} minutes={research+auxiliary} onGoalsChange={setGoals}/>
    </section>
    <section className="card overview-activities">
