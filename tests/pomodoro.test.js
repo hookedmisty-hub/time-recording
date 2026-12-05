@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {summarizePomodoros,initialPomodoro,POMODORO_CONFIRM_MS,pomodoroRemaining,restorePomodoro,savePomodoroHistory,settlePomodoro,updatePomodoro} from '../src/pomodoro.js'
-import {scheduleFocusSounds} from '../src/pomodoroAudio.js'
+import {duePomodoroCue,playPomodoroCue} from '../src/pomodoroAudio.js'
+import {createPomodoroStore,POMODORO_TIMER_KEY} from '../src/pomodoroStore.js'
 
 test('an active timer keeps its deadline until abandoned',()=>{
  const started=updatePomodoro(initialPomodoro(),{type:'start',focusId:'active'},1000)
@@ -126,6 +127,7 @@ function memoryStorage(){
   key:index=>[...entries.keys()][index]??null,
   getItem:key=>entries.get(key)??null,
   setItem:(key,value)=>entries.set(key,value),
+  removeItem:key=>entries.delete(key),
  }
 }
 
@@ -186,6 +188,7 @@ function audioFixture(){
  const notes=[]
  const context={
   currentTime:10,
+  state:'running',
   createOscillator(){
    const oscillator={frequency:{},starts:[],stops:[],connect(node){return node},
     start(time){this.starts.push(time)},stop(time){this.stops.push(time)}}
@@ -197,15 +200,101 @@ function audioFixture(){
  return {context,notes}
 }
 
-test('three final-minute chimes precede the three-note rising finish melody',()=>{
+test('warning, focus finish and rest finish have distinct rhythms',()=>{
  const {context,notes}=audioFixture()
- const cancel=scheduleFocusSounds(context,125_000,5000)
- assert.deepEqual(notes.map(note=>note.starts[0]),[70,70.27,70.54,130,130.14,130.28])
+ const run={phase:'focus',deadline:125_000}
+ assert.equal(duePomodoroCue(run,64_999),null)
+ assert.equal(duePomodoroCue(run,65_000),'warningPlayed')
+ assert.equal(duePomodoroCue({...run,warningPlayed:true},65_001),null)
+ assert.equal(duePomodoroCue(run,125_000),'finishPlayed')
+ assert.equal(duePomodoroCue({...run,finishPlayed:true},125_001),null)
+ assert.equal(duePomodoroCue(run,140_000),null)
+ playPomodoroCue(context,'focus','warningPlayed')
+ playPomodoroCue(context,'focus','finishPlayed')
+ assert.deepEqual(notes.map(note=>note.starts[0]),[10,10.27,10.54,10,10.14,10.28])
  assert.deepEqual(notes.map(note=>note.frequency.value),[880,880,880,523.25,659.25,783.99])
- cancel()
- assert.ok(notes.every(note=>note.stops.length===2))
 
- const late=audioFixture()
- scheduleFocusSounds(late.context,125_000,100_000)
- assert.deepEqual(late.notes.map(note=>note.starts[0]),[35,35.14,35.28])
+ for(const phase of ['shortBreak','longBreak']){
+  const rest=audioFixture()
+  assert.equal(duePomodoroCue({phase,deadline:125_000},65_000),null)
+  assert.equal(duePomodoroCue({phase,deadline:125_000},125_000),'finishPlayed')
+  playPomodoroCue(rest.context,phase,'finishPlayed')
+  assert.deepEqual(rest.notes.map(note=>note.starts[0]),[10,10.24])
+  assert.deepEqual(rest.notes.map(note=>note.frequency.value),[739.99,554.37])
+ }
+})
+
+function sharedFixture(){
+ const local=memoryStorage()
+ let time=1000,queue=Promise.resolve()
+ const locks={request(name,callback){
+  assert.equal(name,POMODORO_TIMER_KEY)
+  const next=queue.then(callback)
+  queue=next.catch(()=>{})
+  return next
+ }}
+ return {local,at:value=>{time=value},tab:(session=memoryStorage())=>createPomodoroStore({local,session,locks,clock:()=>time})}
+}
+
+function sharedAction(tab,action){
+ return tab.transact({action,revision:tab.getSnapshot().revision,runId:tab.getSnapshot().run?.id})
+}
+
+test('tabs share one deadline, one warning and finish sound, and one confirmation across reloads',async()=>{
+ const {local,at,tab}=sharedFixture()
+ const first=tab(),second=tab()
+ const a=audioFixture(),b=audioFixture()
+ await Promise.all([sharedAction(first,{type:'start',focusId:'first'}),sharedAction(second,{type:'start',focusId:'racing'})])
+ const running=first.getSnapshot().timer
+ assert.equal(running.focusId,'first')
+ assert.equal(second.getSnapshot().timer.deadline,running.deadline)
+ assert.equal(tab().getSnapshot().timer.deadline,running.deadline)
+
+ at(running.deadline-60_000)
+ await Promise.all([first.transact({audioContext:a.context}),second.transact({audioContext:b.context})])
+ assert.deepEqual(a.notes.map(note=>note.frequency.value),[880,880,880])
+ assert.equal(b.notes.length,0)
+
+ at(running.deadline)
+ // A tab without audio can end the phase before another tab plays the sound.
+ await first.transact()
+ const reloaded=tab()
+ await Promise.all([second.transact({audioContext:b.context}),reloaded.transact({audioContext:a.context})])
+ assert.deepEqual(b.notes.map(note=>note.frequency.value),[523.25,659.25,783.99])
+ assert.equal(a.notes.length,3)
+ assert.equal(reloaded.getSnapshot().timer.pendingFocus.id,'first')
+ assert.equal(summarizePomodoros(local).total,0)
+
+ await Promise.all([sharedAction(second,{type:'confirm'}),sharedAction(reloaded,{type:'confirm'})])
+ assert.equal(first.getSnapshot().timer.completed,1)
+ assert.equal(first.getSnapshot().timer.phase,'shortBreak')
+ assert.equal(summarizePomodoros(local).total,1)
+})
+
+test('an abandoned shared round cannot ring or abandon a newer round from a stale prompt',async()=>{
+ const {at,tab}=sharedFixture()
+ const first=tab(),second=tab()
+ const {context,notes}=audioFixture()
+ await sharedAction(first,{type:'start',focusId:'old'})
+ const old=second.getSnapshot()
+ await sharedAction(second,{type:'abandon'})
+ at(old.timer.deadline)
+ await first.transact({audioContext:context})
+ assert.equal(notes.length,0)
+ await sharedAction(first,{type:'start',focusId:'new'})
+ await second.transact({action:{type:'abandon'},revision:old.revision,runId:old.run.id})
+ assert.equal(second.getSnapshot().timer.focusId,'new')
+})
+
+test('an existing timer migrates from session storage after a new tab has opened',async()=>{
+ const {tab}=sharedFixture()
+ const olderSession=memoryStorage()
+ const old=updatePomodoro(initialPomodoro(),{type:'start',focusId:'previous'},1000)
+ olderSession.setItem('time-recording-pomodoro-v1',JSON.stringify(old))
+ const fresh=tab()
+ await fresh.transact()
+ await tab(olderSession).transact()
+ assert.equal(olderSession.getItem('time-recording-pomodoro-v1'),null)
+ assert.equal(fresh.getSnapshot().timer.deadline,old.deadline)
+ assert.equal(fresh.getSnapshot().run.id,'previous')
 })
