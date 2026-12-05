@@ -31,7 +31,7 @@ export function settlePomodoro(timer,now){
  }}
 }
 
-export function restorePomodoro(value,now){
+export function readPomodoro(value){
  if(!value||!Object.hasOwn(POMODORO_PHASES,value.phase)||
   !Number.isSafeInteger(value.remainingMs)||value.remainingMs<=0||value.remainingMs>duration(value.phase)||
   !(value.deadline===null||Number.isSafeInteger(value.deadline)&&value.deadline>0)||
@@ -57,7 +57,11 @@ export function restorePomodoro(value,now){
  if(timer.deadline===null&&timer.remainingMs<duration(timer.phase)){
   return timer.phase==='focus'?discardFocus(timer):freshPhase(timer,timer.phase)
  }
- return settlePomodoro(timer,now)
+ return timer
+}
+
+export function restorePomodoro(value,now){
+ return settlePomodoro(readPomodoro(value),now)
 }
 
 export function updatePomodoro(timer,action,now){

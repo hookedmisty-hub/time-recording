@@ -1,0 +1,129 @@
+import {initialPomodoro,readPomodoro,savePomodoroHistory,settlePomodoro,updatePomodoro} from './pomodoro.js'
+import {duePomodoroCue,playPomodoroCue} from './pomodoroAudio.js'
+
+export const POMODORO_TIMER_KEY='time-recording-pomodoro-shared-v1'
+export const POMODORO_HISTORY_EVENT='time-recording-pomodoro-history-change'
+const LEGACY_KEY='time-recording-pomodoro-v1'
+
+function availableStorage(name){
+ try{return window[name]}
+ catch{return null}
+}
+
+function storedValue(storage,key){
+ try{return storage?.getItem(key)??null}
+ catch{return null}
+}
+
+function parse(value){
+ try{return JSON.parse(value)}
+ catch{return null}
+}
+
+function newRun(timer,id){
+ return {id,phase:timer.phase,deadline:timer.deadline,warningPlayed:false,finishPlayed:false}
+}
+
+export function createPomodoroStore({local=availableStorage('localStorage'),session=availableStorage('sessionStorage'),
+ locks=globalThis.navigator?.locks,events=globalThis.window,clock=Date.now}={}){
+ const storage=locks&&local?local:session
+ const empty={timer:initialPomodoro(),run:null,revision:0}
+ const listeners=new Set()
+ let cached=empty,cachedRaw=null,memory=null,historyFailed=false
+
+ function getSnapshot(){
+  const raw=memory??storedValue(storage,POMODORO_TIMER_KEY)
+  if(raw!==cachedRaw){
+   const value=parse(raw)
+   cached=value?.timer?{...value,timer:readPomodoro(value.timer)}:empty
+   cachedRaw=raw
+  }
+  return cached
+ }
+
+ function subscribe(listener){
+  const onStorage=event=>{
+   if(event.key===POMODORO_TIMER_KEY||event.key===null)listener()
+  }
+  listeners.add(listener)
+  events?.addEventListener('storage',onStorage)
+  return ()=>{
+   events?.removeEventListener('storage',onStorage)
+   listeners.delete(listener)
+  }
+ }
+
+ function write(snapshot){
+  const raw=JSON.stringify(snapshot)
+  try{
+   if(!storage)memory=raw
+   else{storage.setItem(POMODORO_TIMER_KEY,raw);memory=null}
+  }catch{memory=raw}
+  cachedRaw=raw
+  cached=snapshot
+  for(const listener of listeners)listener()
+ }
+
+ function saveHistory(timer){
+  if(!timer.completedFocusId&&!timer.legacyCompleted)return
+  let changed=false
+  const failed=historyFailed
+  try{changed=savePomodoroHistory(local,timer);historyFailed=false}
+  catch{historyFailed=true}
+  if(changed||failed!==historyFailed)events?.dispatchEvent(new Event(POMODORO_HISTORY_EVENT))
+ }
+
+ function migrate(){
+  const legacy=parse(storedValue(session,LEGACY_KEY))
+  if(!legacy)return getSnapshot()
+  let current=getSnapshot()
+  if(current===empty){
+   const timer=readPomodoro(legacy)
+   // A previously active round already in its last minute may have played the warning.
+   let run=null
+   if(timer.pendingFocus){
+    run={id:timer.pendingFocus.id,phase:'focus',deadline:timer.pendingFocus.finishedAt,warningPlayed:true,finishPlayed:true}
+   }else if(timer.deadline!==null){
+    run=newRun(timer,timer.focusId??`legacy-${timer.deadline}`)
+    run.warningPlayed=duePomodoroCue(run,clock())==='warningPlayed'
+   }
+   if(run||timer.completed||timer.lastFinished||timer.phase!=='focus'){
+    current={timer,run,revision:0}
+    write(current)
+   }
+  }
+  try{session?.removeItem(LEGACY_KEY)}catch{/* A shared timer already takes precedence. */}
+  return current
+ }
+
+ function transact({action,revision,runId,audioContext}={}){
+  const apply=()=>{
+   const current=migrate()
+   const now=clock()
+   const applies=action&&(action.type==='abandon'
+    ? current.run?.id===runId&&(current.timer.deadline!==null||current.timer.pendingFocus)
+    : current.revision===revision)
+   const timer=applies?updatePomodoro(current.timer,action,now):settlePomodoro(current.timer,now)
+   let run=current.run
+   if(applies&&timer!==current.timer){
+    if(action.type==='start'&&timer.deadline!==null)run=newRun(timer,action.focusId)
+    if(action.type==='abandon')run=null
+   }
+   // Keep the last run after settlement so an audio-enabled tab can claim the end chime.
+   const cue=audioContext?.state==='running'?duePomodoroCue(run,now):null
+   if(cue)run={...run,[cue]:true}
+   // Persist the round first so a later tab can repair a history write interrupted by tab closure.
+   if(timer.completedFocusId!==current.timer.completedFocusId)saveHistory(current.timer)
+   if(timer!==current.timer||run!==current.run){
+    write({timer,run,revision:current.revision+Number(timer!==current.timer)})
+   }
+   saveHistory(timer)
+   if(cue&&(!locks||!local||memory===null)){
+    try{playPomodoroCue(audioContext,run.phase,cue)}catch{/* The visual timer still completes. */}
+   }
+  }
+  return locks&&local?locks.request(POMODORO_TIMER_KEY,apply):Promise.resolve().then(apply)
+ }
+
+ return {getSnapshot,subscribe,transact,historyFailed:()=>historyFailed}
+}
