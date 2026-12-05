@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {createLucideIcon,X} from 'lucide-react'
-import {summarizePomodoros,initialPomodoro,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,restorePomodoro,savePomodoroHistory,settlePomodoro,updatePomodoro} from './pomodoro.js'
+import {summarizePomodoros,initialPomodoro,POMODORO_CONFIRM_MS,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,restorePomodoro,savePomodoroHistory,settlePomodoro,updatePomodoro} from './pomodoro.js'
+import {scheduleFocusSounds} from './pomodoroAudio.js'
 
 const Tomato=createLucideIcon('Tomato',[
  ['path',{d:'M8 7C5 6.8 2.5 9.4 2.5 13c0 4.4 4 7.5 9.5 7.5s9.5-3.1 9.5-7.5c0-3.6-2.5-6.2-5.5-6',key:'outline'}],
@@ -58,13 +59,44 @@ export function PomodoroMetric({date,today}){
 export default function PomodoroTimer({available}){
  const [timer,setTimer]=useState(loadTimer)
  const [now,setNow]=useState(()=>Date.now())
+ const [audioContext,setAudioContext]=useState(null)
  const dialog=useRef(null)
+ const abandonDialog=useRef(null)
  const total=useSyncExternalStore(subscribeHistory,getHistory)?.total??null
  const running=timer.deadline!==null
+ const pending=timer.pendingFocus
+ const confirmDeadline=pending?pending.finishedAt+POMODORO_CONFIRM_MS:null
+ const nextDeadline=timer.deadline??confirmDeadline
+ const focusDeadline=timer.phase==='focus'?timer.deadline:null
  const totalMs=POMODORO_PHASES[timer.phase].minutes*60_000
- const paused=!running&&timer.remainingMs<totalMs
  const remaining=Math.min(totalMs,pomodoroRemaining(timer,now))
  const clock=countdownLabel(remaining)
+ const confirmClock=pending?countdownLabel(Math.max(0,confirmDeadline-now)):null
+
+ function enableAudio(){
+  try{
+   const context=audioContext??new AudioContext()
+   if(!audioContext)setAudioContext(context)
+   if(context.state!=='running')void context.resume().catch(()=>{})
+  }catch{/* The on-screen timer still works without audio. */}
+ }
+
+ useEffect(()=>()=>{if(audioContext)void audioContext.close().catch(()=>{})},[audioContext])
+
+ useEffect(()=>{
+  if(focusDeadline===null||!audioContext)return
+  let cancelSounds
+  const synchronize=()=>{
+   cancelSounds?.()
+   cancelSounds=audioContext.state==='running'?scheduleFocusSounds(audioContext,focusDeadline,Date.now()):null
+  }
+  synchronize()
+  audioContext.addEventListener('statechange',synchronize)
+  return ()=>{
+   audioContext.removeEventListener('statechange',synchronize)
+   if(Date.now()<focusDeadline||audioContext.state!=='running')cancelSounds?.()
+  }
+ },[audioContext,focusDeadline])
 
  useEffect(()=>{
   try{sessionStorage.setItem(TIMER_KEY,JSON.stringify(timer))}
@@ -81,11 +113,11 @@ export default function PomodoroTimer({available}){
  },[timer])
 
  useEffect(()=>{
-  if(timer.deadline===null)return
+  if(nextDeadline===null)return
   const refresh=()=>{
    const time=Date.now()
    setNow(time)
-   if(time>=timer.deadline)setTimer(current=>settlePomodoro(current,time))
+   if(time>=nextDeadline)setTimer(current=>settlePomodoro(current,time))
   }
   const ticker=window.setInterval(refresh,250)
   document.addEventListener('visibilitychange',refresh)
@@ -93,7 +125,12 @@ export default function PomodoroTimer({available}){
    window.clearInterval(ticker)
    document.removeEventListener('visibilitychange',refresh)
   }
- },[timer.deadline])
+ },[nextDeadline])
+
+ useEffect(()=>{
+  if(pending&&!dialog.current.open)dialog.current.showModal()
+  if(!pending&&!running&&abandonDialog.current.open)abandonDialog.current.close()
+ },[pending,running])
 
  const dispatch=useCallback(action=>{
   const time=Date.now()
@@ -101,17 +138,20 @@ export default function PomodoroTimer({available}){
   const command=action.type==='start'?{...action,focusId:crypto.randomUUID()}:action
   setTimer(current=>updatePomodoro(current,command,time))
  },[])
+ const status=timer.lastFinished==='focus'?'专注已确认':timer.lastFinished==='expired'?'确认已超时':timer.lastFinished?'休息结束':null
  const message=timer.lastFinished==='focus'
-  ? `专注完成。可以开始${POMODORO_PHASES[timer.phase].label}。`
-  : timer.lastFinished?'休息结束。可以开始下一轮专注。':null
+  ? `已计入 1 个番茄。可以开始${POMODORO_PHASES[timer.phase].label}。`
+  : timer.lastFinished==='expired'?'确认已超时，本轮专注未计入累计。':timer.lastFinished?'休息结束。可以开始下一轮专注。':null
+ const phaseName=timer.phase==='focus'?'专注':'休息'
 
  return <>
-  {(available||running||paused||timer.lastFinished)&&
-   <button type="button" className="secondary pomodoro-trigger" aria-label="番茄钟" aria-haspopup="dialog"
-    onClick={()=>dialog.current.showModal()}>
+  {(available||running||pending||status)&&
+   <button type="button" className="secondary pomodoro-trigger" aria-label={pending?'番茄钟，待确认':'番茄钟'} aria-haspopup="dialog"
+    onClick={()=>{enableAudio();dialog.current.showModal()}}>
     <span aria-hidden="true">🍅</span>
-    {(running||paused)&&<span className="pomodoro-trigger-time" aria-hidden="true">{clock}</span>}
-    {timer.lastFinished&&<span className="pomodoro-trigger-time">{timer.lastFinished==='focus'?'专注完成':'休息结束'}</span>}
+    {running&&<span className="pomodoro-trigger-time" aria-hidden="true">{clock}</span>}
+    {pending&&<span className="pomodoro-trigger-time" aria-hidden="true">待确认 · {confirmClock}</span>}
+    {status&&<span className="pomodoro-trigger-time">{status}</span>}
    </button>}
   <dialog ref={dialog} className="modal pomodoro-dialog" aria-labelledby="pomodoro-title">
    <div className="modal-header">
@@ -120,25 +160,38 @@ export default function PomodoroTimer({available}){
      <X size={18} aria-hidden="true"/>
     </button>
    </div>
-   <div className="pomodoro-phases" role="group" aria-label="计时阶段">
-    {Object.entries(POMODORO_PHASES).map(([phase,{label}])=>
-     <button key={phase} type="button" className="secondary" aria-pressed={timer.phase===phase}
-      disabled={running||paused} onClick={()=>dispatch({type:'selectPhase',phase})}>{label}</button>)}
-   </div>
-   <output className="pomodoro-countdown" role="timer" aria-live="off" aria-label="剩余时间">{clock}</output>
-   <progress className="pomodoro-progress" aria-label="当前阶段进度" max={totalMs} value={totalMs-remaining}/>
+   {pending
+    ? <p className="pomodoro-confirm-note" role="status">专注时间到了。请在倒计时结束前确认，才能计入累计。</p>
+    : <div className="pomodoro-phases" role="group" aria-label="计时阶段">
+     {Object.entries(POMODORO_PHASES).map(([phase,{label}])=>
+      <button key={phase} type="button" className="secondary" aria-pressed={timer.phase===phase}
+       disabled={running||phase==='longBreak'} onClick={()=>dispatch({type:'selectPhase',phase})}>{label}</button>)}
+    </div>}
+   <output className="pomodoro-countdown" role="timer" aria-live="off"
+    aria-label={pending?'确认剩余时间':'剩余时间'}>{pending?confirmClock:clock}</output>
+   {!pending&&<progress className="pomodoro-progress" aria-label="当前阶段进度" max={totalMs} value={totalMs-remaining}/>}
    <p className="pomodoro-summary">
     <span>本次 {timer.completed} 轮专注</span>
     <strong aria-live="polite">{total===null?'累计番茄暂不可用':`累计 ${total} 个番茄`}</strong>
    </p>
    <div className="actions">
-    <button type="button" className="secondary" disabled={!running&&!paused}
-     onClick={()=>dispatch({type:'reset'})}>重置</button>
-    <button type="button" className="primary" onClick={()=>dispatch({type:running?'pause':'start'})}>
-     {running?'暂停':paused?'继续':'开始'}
-    </button>
+    {(running||pending)&&<button type="button" className="secondary" onClick={()=>abandonDialog.current.showModal()}>放弃</button>}
+    {pending&&<button type="button" className="primary" onClick={()=>dispatch({type:'confirm'})}>确认完成</button>}
+    {!running&&!pending&&<button type="button" className="primary"
+     onClick={()=>{enableAudio();dispatch({type:'start'})}}>{timer.phase==='focus'?'开始':'开始休息'}</button>}
    </div>
    <div role="status">{message&&<p className="pomodoro-completion">{message}</p>}</div>
+  </dialog>
+  <dialog ref={abandonDialog} className="modal pomodoro-dialog" role="alertdialog"
+   aria-labelledby="pomodoro-abandon-title" aria-describedby="pomodoro-abandon-description">
+   <div className="modal-header"><h2 id="pomodoro-abandon-title">要放弃本轮{phaseName}吗？</h2></div>
+   <p id="pomodoro-abandon-description" className="pomodoro-confirm-note">
+    {phaseName==='专注'?'放弃后，本轮不会计入番茄累计，连续专注轮数会清零。':'放弃后，本轮休息会结束。'}
+   </p>
+   <div className="actions">
+    <button type="button" className="secondary" onClick={()=>abandonDialog.current.close()}>取消</button>
+    <button type="button" className="primary" onClick={()=>{abandonDialog.current.close();dispatch({type:'abandon'})}}>确认放弃</button>
+   </div>
   </dialog>
  </>
 }

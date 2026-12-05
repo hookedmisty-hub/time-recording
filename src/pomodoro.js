@@ -6,22 +6,29 @@ export const POMODORO_PHASES={
  longBreak:{label:'长休息',minutes:15},
 }
 
+export const POMODORO_CONFIRM_MS=5*60_000
+const FOCUS_ROUNDS_FOR_LONG_BREAK=4
+
 const duration=phase=>POMODORO_PHASES[phase].minutes*60_000
-const freshPhase=(timer,phase)=>({...timer,phase,remainingMs:duration(phase),deadline:null,focusId:null,lastFinished:null})
+const freshPhase=(timer,phase)=>({...timer,phase,remainingMs:duration(phase),deadline:null,focusId:null,pendingFocus:null,lastFinished:null})
+const discardFocus=timer=>({...freshPhase(timer,'focus'),focusStreak:0})
+const expiredFocus=timer=>({...discardFocus(timer),lastFinished:'expired'})
 
 export function initialPomodoro(){
- return freshPhase({completed:0,completedFocusId:null},'focus')
+ return freshPhase({completed:0,focusStreak:0,completedFocusId:null},'focus')
 }
 
 export const pomodoroRemaining=(timer,now)=>timer.deadline===null?timer.remainingMs:Math.max(0,timer.deadline-now)
 
 export function settlePomodoro(timer,now){
+ if(timer.pendingFocus&&now>=timer.pendingFocus.finishedAt+POMODORO_CONFIRM_MS)return expiredFocus(timer)
  if(timer.deadline===null||timer.deadline>now)return timer
  if(timer.phase!=='focus')return {...freshPhase(timer,'focus'),lastFinished:timer.phase}
- const completed=timer.completed+1
- const phase=completed%4===0?'longBreak':'shortBreak'
- return {...freshPhase(timer,phase),completed,completedFocusId:timer.focusId??null,
-  completedFocusAt:timer.deadline,lastFinished:'focus'}
+ if(now>=timer.deadline+POMODORO_CONFIRM_MS)return expiredFocus(timer)
+ return {...freshPhase(timer,'focus'),pendingFocus:{
+  id:timer.focusId??`previous-${timer.deadline}-${timer.remainingMs}`,
+  finishedAt:timer.deadline,
+ }}
 }
 
 export function restorePomodoro(value,now){
@@ -29,31 +36,55 @@ export function restorePomodoro(value,now){
   !Number.isSafeInteger(value.remainingMs)||value.remainingMs<=0||value.remainingMs>duration(value.phase)||
   !(value.deadline===null||Number.isSafeInteger(value.deadline)&&value.deadline>0)||
   !Number.isSafeInteger(value.completed)||value.completed<0||
-  !(value.lastFinished===null||Object.hasOwn(POMODORO_PHASES,value.lastFinished)))return initialPomodoro()
- const timer=Object.hasOwn(value,'completedFocusId')?value:{
+  !(value.lastFinished===null||value.lastFinished==='expired'||Object.hasOwn(POMODORO_PHASES,value.lastFinished)))return initialPomodoro()
+ const hasStreak=Number.isInteger(value.focusStreak)&&value.focusStreak>=0&&
+  value.focusStreak<FOCUS_ROUNDS_FOR_LONG_BREAK&&value.focusStreak<=value.completed
+ let timer=Object.hasOwn(value,'completedFocusId')?value:{
   ...value,
   legacyCompleted:value.completed,
   completedFocusId:null,
   focusId:value.phase==='focus'&&value.deadline!==null?`previous-${value.deadline}-${value.remainingMs}`:null,
+ }
+ if(!hasStreak){
+  timer={...timer,focusStreak:0}
+  if(timer.phase==='longBreak'&&timer.deadline===null){
+   return {...freshPhase(timer,'shortBreak'),lastFinished:timer.lastFinished}
+  }
+ }
+ const pending=timer.pendingFocus
+ if(pending!=null&&(timer.phase!=='focus'||timer.deadline!==null||typeof pending.id!=='string'||!pending.id||
+  !Number.isSafeInteger(pending.finishedAt)||pending.finishedAt<=0))return discardFocus(timer)
+ if(timer.deadline===null&&timer.remainingMs<duration(timer.phase)){
+  return timer.phase==='focus'?discardFocus(timer):freshPhase(timer,timer.phase)
  }
  return settlePomodoro(timer,now)
 }
 
 export function updatePomodoro(timer,action,now){
  const current=settlePomodoro(timer,now)
+ if(current.pendingFocus){
+  if(action.type==='abandon')return discardFocus(current)
+  if(action.type!=='confirm')return current
+  const completed=current.completed+1
+  const focusStreak=current.focusStreak+1
+  const longBreak=focusStreak===FOCUS_ROUNDS_FOR_LONG_BREAK
+  const phase=longBreak?'longBreak':'shortBreak'
+  return {...freshPhase(current,phase),completed,focusStreak:longBreak?0:focusStreak,completedFocusId:current.pendingFocus.id,
+   completedFocusAt:current.pendingFocus.finishedAt,lastFinished:'focus'}
+ }
  if(current!==timer)return current
  switch(action.type){
   case 'start':
    return current.deadline!==null?current:{
     ...current,deadline:now+current.remainingMs,lastFinished:null,
-    focusId:current.phase==='focus'?current.focusId??action.focusId:null,
+    focusId:current.phase==='focus'?action.focusId:null,
    }
-  case 'pause':
-   return current.deadline===null?current:{...current,remainingMs:pomodoroRemaining(current,now),deadline:null}
-  case 'reset':
-   return freshPhase(current,current.phase)
+  case 'abandon':
+   if(current.deadline===null)return current
+   return current.phase==='focus'?discardFocus(current):freshPhase(current,current.phase)
   case 'selectPhase':
-   return Object.hasOwn(POMODORO_PHASES,action.phase)?freshPhase(current,action.phase):current
+   return current.deadline===null&&(action.phase==='focus'||action.phase==='shortBreak')
+    ?freshPhase(current,action.phase):current
   default:
    return current
  }
