@@ -1,19 +1,19 @@
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {createLucideIcon,X} from 'lucide-react'
-import {summarizePomodoros,initialPomodoro,POMODORO_CONFIRM_MS,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,restorePomodoro,savePomodoroHistory,settlePomodoro,updatePomodoro} from './pomodoro.js'
-import {scheduleFocusSounds} from './pomodoroAudio.js'
+import {summarizePomodoros,POMODORO_CONFIRM_MS,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining} from './pomodoro.js'
+import {duePomodoroCue,POMODORO_SOUND_GRACE_MS} from './pomodoroAudio.js'
+import {createPomodoroStore,POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
 
 const Tomato=createLucideIcon('Tomato',[
  ['path',{d:'M8 7C5 6.8 2.5 9.4 2.5 13c0 4.4 4 7.5 9.5 7.5s9.5-3.1 9.5-7.5c0-3.6-2.5-6.2-5.5-6',key:'outline'}],
  ['path',{d:'m8 7 4 1 4-1m-7 3.5L12 8l3 2.5M12 8c0-2 .9-3.6 2.5-4.5',key:'stem'}],
 ])
 
-const TIMER_KEY='time-recording-pomodoro-v1'
-const HISTORY_EVENT='time-recording-pomodoro-history-change'
-let cachedHistory,historyWriteFailed=false
+const pomodoroStore=createPomodoroStore()
+let cachedHistory
 
 function getHistory(){
- if(historyWriteFailed)return null
+ if(pomodoroStore.historyFailed())return null
  if(cachedHistory===undefined){
   try{cachedHistory=summarizePomodoros(localStorage)}
   catch{cachedHistory=null}
@@ -28,17 +28,12 @@ function subscribeHistory(onChange){
   onChange()
  }
  window.addEventListener('storage',refresh)
- window.addEventListener(HISTORY_EVENT,refresh)
+ window.addEventListener(POMODORO_HISTORY_EVENT,refresh)
  cachedHistory=undefined
  return ()=>{
   window.removeEventListener('storage',refresh)
-  window.removeEventListener(HISTORY_EVENT,refresh)
+  window.removeEventListener(POMODORO_HISTORY_EVENT,refresh)
  }
-}
-
-function loadTimer(){
- try{return restorePomodoro(JSON.parse(sessionStorage.getItem(TIMER_KEY)),Date.now())}
- catch{return initialPomodoro()}
 }
 
 function countdownLabel(milliseconds){
@@ -57,87 +52,78 @@ export function PomodoroMetric({date,today}){
 }
 
 export default function PomodoroTimer({available}){
- const [timer,setTimer]=useState(loadTimer)
+ const {timer,run,revision}=useSyncExternalStore(pomodoroStore.subscribe,pomodoroStore.getSnapshot)
  const [now,setNow]=useState(()=>Date.now())
  const [audioContext,setAudioContext]=useState(null)
  const dialog=useRef(null)
  const abandonDialog=useRef(null)
+ const abandonRun=useRef(null)
+ const audio=useRef(null)
  const total=useSyncExternalStore(subscribeHistory,getHistory)?.total??null
  const running=timer.deadline!==null
  const pending=timer.pendingFocus
  const confirmDeadline=pending?pending.finishedAt+POMODORO_CONFIRM_MS:null
  const nextDeadline=timer.deadline??confirmDeadline
- const focusDeadline=timer.phase==='focus'?timer.deadline:null
+ const pendingId=pending?.id
+ const runId=run?.id
  const totalMs=POMODORO_PHASES[timer.phase].minutes*60_000
  const remaining=Math.min(totalMs,pomodoroRemaining(timer,now))
  const clock=countdownLabel(remaining)
  const confirmClock=pending?countdownLabel(Math.max(0,confirmDeadline-now)):null
 
- function enableAudio(){
+ const enableAudio=useCallback(()=>{
   try{
-   const context=audioContext??new AudioContext()
-   if(!audioContext)setAudioContext(context)
-   if(context.state!=='running')void context.resume().catch(()=>{})
+   if(!audio.current){
+    audio.current=new AudioContext()
+    setAudioContext(audio.current)
+   }
+   if(audio.current.state!=='running')void audio.current.resume().catch(()=>{})
   }catch{/* The on-screen timer still works without audio. */}
- }
+ },[])
 
- useEffect(()=>()=>{if(audioContext)void audioContext.close().catch(()=>{})},[audioContext])
+ useEffect(()=>()=>{
+  if(audio.current)void audio.current.close().catch(()=>{})
+  audio.current=null
+ },[])
 
- useEffect(()=>{
-  if(focusDeadline===null||!audioContext)return
-  let cancelSounds
-  const synchronize=()=>{
-   cancelSounds?.()
-   cancelSounds=audioContext.state==='running'?scheduleFocusSounds(audioContext,focusDeadline,Date.now()):null
-  }
-  synchronize()
-  audioContext.addEventListener('statechange',synchronize)
-  return ()=>{
-   audioContext.removeEventListener('statechange',synchronize)
-   if(Date.now()<focusDeadline||audioContext.state!=='running')cancelSounds?.()
-  }
- },[audioContext,focusDeadline])
+ useEffect(()=>{void pomodoroStore.transact().catch(()=>{})},[])
 
  useEffect(()=>{
-  try{sessionStorage.setItem(TIMER_KEY,JSON.stringify(timer))}
-  catch{/* The timer can still run for the current page. */}
-  try{
-   const changed=savePomodoroHistory(localStorage,timer)
-   if(!changed&&!historyWriteFailed)return
-   historyWriteFailed=false
-  }catch{
-   historyWriteFailed=true
-  }
-  cachedHistory=undefined
-  window.dispatchEvent(new Event(HISTORY_EVENT))
- },[timer])
+  if(nextDeadline!==null&&!audioContext)window.addEventListener('click',enableAudio,{once:true})
+  return ()=>window.removeEventListener('click',enableAudio)
+ },[nextDeadline,audioContext,enableAudio])
 
  useEffect(()=>{
-  if(nextDeadline===null)return
+  const canFinishSound=audioContext&&run&&!run.finishPlayed&&Date.now()<run.deadline+POMODORO_SOUND_GRACE_MS
+  if(nextDeadline===null&&!canFinishSound)return
   const refresh=()=>{
    const time=Date.now()
    setNow(time)
-   if(time>=nextDeadline)setTimer(current=>settlePomodoro(current,time))
+   if(nextDeadline===null&&time>=run.deadline+POMODORO_SOUND_GRACE_MS)window.clearInterval(ticker)
+   if((nextDeadline!==null&&time>=nextDeadline)||(audioContext?.state==='running'&&duePomodoroCue(run,time))){
+    void pomodoroStore.transact({audioContext}).catch(()=>{})
+   }
   }
   const ticker=window.setInterval(refresh,250)
   document.addEventListener('visibilitychange',refresh)
-  return()=>{
+  audioContext?.addEventListener('statechange',refresh)
+  return ()=>{
    window.clearInterval(ticker)
    document.removeEventListener('visibilitychange',refresh)
+   audioContext?.removeEventListener('statechange',refresh)
   }
- },[nextDeadline])
+ },[nextDeadline,run,audioContext])
 
  useEffect(()=>{
-  if(pending&&!dialog.current.open)dialog.current.showModal()
-  if(!pending&&!running&&abandonDialog.current.open)abandonDialog.current.close()
- },[pending,running])
+  if(pendingId&&!dialog.current.open)dialog.current.showModal()
+  if(abandonDialog.current.open&&((!pendingId&&!running)||abandonRun.current!==runId))abandonDialog.current.close()
+ },[pendingId,running,runId])
 
  const dispatch=useCallback(action=>{
-  const time=Date.now()
-  setNow(time)
+  setNow(Date.now())
   const command=action.type==='start'?{...action,focusId:crypto.randomUUID()}:action
-  setTimer(current=>updatePomodoro(current,command,time))
- },[])
+  void pomodoroStore.transact({action:command,revision,runId:abandonRun.current,audioContext:audio.current}).catch(()=>{})
+ },[revision])
  const status=timer.lastFinished==='focus'?'专注已确认':timer.lastFinished==='expired'?'确认已超时':timer.lastFinished?'休息结束':null
  const message=timer.lastFinished==='focus'
   ? `已计入 1 个番茄。可以开始${POMODORO_PHASES[timer.phase].label}。`
@@ -175,7 +161,7 @@ export default function PomodoroTimer({available}){
     <strong aria-live="polite">{total===null?'累计番茄暂不可用':`累计 ${total} 个番茄`}</strong>
    </p>
    <div className="actions">
-    {(running||pending)&&<button type="button" className="secondary" onClick={()=>abandonDialog.current.showModal()}>放弃</button>}
+    {(running||pending)&&<button type="button" className="secondary" onClick={()=>{abandonRun.current=runId;abandonDialog.current.showModal()}}>放弃</button>}
     {pending&&<button type="button" className="primary" onClick={()=>dispatch({type:'confirm'})}>确认完成</button>}
     {!running&&!pending&&<button type="button" className="primary"
      onClick={()=>{enableAudio();dispatch({type:'start'})}}>{timer.phase==='focus'?'开始':'开始休息'}</button>}
