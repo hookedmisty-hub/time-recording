@@ -31,9 +31,9 @@ import {researchAllocation} from './research.js'
 import {PROJECT_KEY,loadProjects,includeProjects,normalizeProjectRecords,UNASSIGNED_PROJECT} from './projects.js'
 import {CATEGORY_KEY,loadCategories,includeCategories,splitHourly,workCategory} from './categories.js'
 import { planImport } from './backup.js'
+import {RECORD_KEY as KEY,DAY_MINUTES as DAY,absoluteInterval} from './recordIntervals.js'
+import {addPomodoroRecords} from './pomodoroRecords.js'
 
-const KEY = 'time-recording-v1' // Keep the same key so existing v1.0 records are preserved.
-const DAY = 1440
 const QUICK_GAP_PERIODS = [
   {label:'早晨',start:6*60,end:9*60},
   {label:'上午',start:9*60,end:12*60},
@@ -43,18 +43,10 @@ const QUICK_GAP_PERIODS = [
 ]
 const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
 const shiftDate = (day, amount) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate()+amount); return localDate(d) }
-const minutes = t => { const [h,m] = t.split(':').map(Number); return h*60+m }
 const timeLabel = m => `${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`
 const pretty = n => `${Math.floor(n/60)}小时${n%60 ? `${n%60}分` : ''}`
 const initialForm = (date=localDate()) => ({title:'',date,start:'09:30',end:'10:30',category:'',project:UNASSIGNED_PROJECT,deliverableId:'',note:'',coreMinutes:''})
 
-// End 24:00 means midnight at the end of the start date, including a full day from 00:00.
-// An entry with end < start continues into the next day. Equal start/end is invalid.
-const absoluteInterval = r => {
-  const start = Date.parse(`${r.date}T00:00:00Z`) / 60000 + minutes(r.start)
-  const end = Date.parse(`${r.date}T00:00:00Z`) / 60000 + minutes(r.end) + (minutes(r.end)<minutes(r.start) ? DAY : 0)
-  return {start,end}
-}
 const duration = r => { const {start,end} = absoluteInterval(r); return Math.max(0,end-start) }
 const segmentsForDay = (records, day, categories) => {
   const dayStart = Date.parse(`${day}T00:00:00Z`) / 60000
@@ -160,7 +152,7 @@ function App(){
     writeStorage([[KEY,next.records],[CATEGORY_KEY,next.categories],[PROJECT_KEY,next.projects],[DELIVERABLE_KEY,next.deliverables],[GOAL_KEY,next.goals],[TODO_KEY,next.todos],[REWARD_KEY,next.rewards],[PREFERENCES_KEY,next.preferences||{subtitle:DEFAULT_SUBTITLE}]])
     setRecords(next.records);setCategories(next.categories);setProjects(next.projects);setDeliverables(next.deliverables)
     setPreferences(next.preferences||{subtitle:DEFAULT_SUBTITLE});setGoals(next.goals);setTodos(next.todos);setRewards(next.rewards);setGoalRevision(n=>n+1)
-  })
+  },setRecords)
   const [showAccount,setShowAccount]=useState(false)
   const [showGuide,setShowGuide]=useState(false)
   const [showRewardRules,setShowRewardRules]=useState(false)
@@ -303,6 +295,15 @@ function App(){
     if(planTaskChanges?.length){let next=preferences.plans||[];for(const change of planTaskChanges)next=next.map(p=>p.id===change.planId?assignPlanTask(p,change.taskId,change.status,item.id):p);savePlans(next)}
     setRecords(old=>editing?old.map(r=>r.id===editing?item:r):[...old,item]);setShowForm(false);setError('')
   }
+  const recordFocus=(focus,goal,categoryId)=>{
+    const latest=JSON.parse(localStorage.getItem(KEY)||'[]')
+    const result=addPomodoroRecords(latest,loadCategories(latest),focus,goal,categoryId)
+    if(result.records!==latest){
+      localStorage.setItem(KEY,JSON.stringify(result.records))
+      setRecords(normalizeProjectRecords(result.records))
+    }
+    return result.status
+  }
   const remove=id=>{if(window.confirm('确定删除这条记录吗？'))setRecords(old=>old.filter(r=>r.id!==id))}
   const clearAllRecords=()=>{
     if(!records.length)return
@@ -351,7 +352,7 @@ function App(){
       <button className="nav-btn" onClick={()=>setShowAccount(true)}>账号与云同步</button>
     </div>
   </div></nav><div className="sidebar-bottom">{cloudSync.enabled?'本地保存 · 云同步已启用':'本地保存 · 云同步未启用'}<br/>{cloudSync.preview?'同步有待确认内容，请打开账号与云同步':'建议定期导出备份'}</div></aside>
-  <main className="main"><header><div><div className="eyebrow">PERSONAL TIME JOURNAL · V3.5</div><h1>{tab==='today'?'今日概览':tab==='planlog'?'今日计划':tab==='stats'?'统计分析':tab==='rewards'?'心愿奖励':tab==='deliverables'?'交付任务':'周月计划'}</h1><EditableSubtitle value={preferences.subtitle} onSave={savePreferences}/>{tab==='today'&&currentStreak>0&&<p className="streak-banner" role="status">已连续达标{currentStreak}天！</p>}</div><div className="header-controls"><div className="backup-actions"><PomodoroTimer available={tab==='today'||tab==='planlog'}/>{tab==='rewards'&&<button className="secondary" onClick={()=>setShowRewardRules(true)}>查看规则</button>}{!(tab==='history'&&historyView==='week')&&<button className="primary" onClick={()=>openNew()}><Plus size={18}/> 添加记录</button>}</div></div></header>
+  <main className="main"><header><div><div className="eyebrow">PERSONAL TIME JOURNAL · V3.5</div><h1>{tab==='today'?'今日概览':tab==='planlog'?'今日计划':tab==='stats'?'统计分析':tab==='rewards'?'心愿奖励':tab==='deliverables'?'交付任务':'周月计划'}</h1><EditableSubtitle value={preferences.subtitle} onSave={savePreferences}/>{tab==='today'&&currentStreak>0&&<p className="streak-banner" role="status">已连续达标{currentStreak}天！</p>}</div><div className="header-controls"><div className="backup-actions"><PomodoroTimer available={tab==='today'||tab==='planlog'} categories={categories} recordFocus={recordFocus}/>{tab==='rewards'&&<button className="secondary" onClick={()=>setShowRewardRules(true)}>查看规则</button>}{!(tab==='history'&&historyView==='week')&&<button className="primary" onClick={()=>openNew()}><Plus size={18}/> 添加记录</button>}</div></div></header>
   {showAccount&&<CloudAccount sync={cloudSync} onClose={()=>setShowAccount(false)}/>}
   {cloudSync.externalChange&&<div className="overlay" style={{zIndex:1000}}><section className="modal" role="alertdialog" aria-label="另一标签页已更新账本"><h2>另一标签页已更新账本</h2><p>请刷新此页载入最新内容，避免旧页面覆盖新数据。尚未保存的表单输入会在刷新后丢失。</p><button className="primary" onClick={()=>window.location.reload()}>刷新并载入最新账本</button></section></div>}
   {showGuide&&<div className="overlay" onClick={e=>{if(e.target===e.currentTarget)setShowGuide(false)}}><section className="modal category-modal guide" role="dialog" aria-modal="true" aria-labelledby="guide-title" onKeyDown={e=>{if(e.key==='Escape')setShowGuide(false)}}>

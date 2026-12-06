@@ -1,6 +1,8 @@
 const WARNING_MS=60_000
+const CONFIRM_WARNING_REPEAT_MS=3_000
 export const POMODORO_SOUND_GRACE_MS=15_000
 
+const CONFIRM_WARNING=[{pitch:587.33,offset:0,length:0.36}]
 const WARNING=[0,0.27,0.54].map(offset=>({pitch:880,offset,length:0.22}))
 const FOCUS_END=[
  {pitch:523.25,offset:0,length:0.2},
@@ -12,15 +14,21 @@ const REST_END=[
  {pitch:554.37,offset:0.24,length:0.3},
 ]
 
-export function duePomodoroCue(run,now){
+export function duePomodoroCue(run,now,confirmDeadline=null){
  if(!run)return null
  const remaining=run.deadline-now
- if(remaining<=0)return !run.finishPlayed&&remaining>-POMODORO_SOUND_GRACE_MS?'finishPlayed':null
+ if(remaining<=0){
+  if(!run.finishPlayed&&remaining>-POMODORO_SOUND_GRACE_MS)return 'finishPlayed'
+  const confirmationRemaining=confirmDeadline===null?0:confirmDeadline-now
+  const timeSinceWarning=now-(run.lastConfirmWarningAt??-Infinity)
+  return confirmationRemaining>0&&confirmationRemaining<=WARNING_MS&&timeSinceWarning>=CONFIRM_WARNING_REPEAT_MS
+   ?'confirmWarning':null
+ }
  return run.phase==='focus'&&!run.warningPlayed&&remaining<=WARNING_MS?'warningPlayed':null
 }
 
 export function playPomodoroCue(context,phase,cue){
- const notes=cue==='warningPlayed'?WARNING:phase==='focus'?FOCUS_END:REST_END
+ const notes=cue==='warningPlayed'?WARNING:cue==='confirmWarning'?CONFIRM_WARNING:phase==='focus'?FOCUS_END:REST_END
  const audioTime=context.currentTime
  for(const {pitch,offset,length} of notes){
   const start=audioTime+offset

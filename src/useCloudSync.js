@@ -3,15 +3,17 @@ import {useEffect,useRef,useState} from 'react'
 import {cloudClient,accountClient} from './cloudClient.js'
 import {readJournal,writeJournal} from './syncTransport.js'
 import {clone,mergeJournal,same,validateJournal,directionPlan} from './syncModel.js'
+import {isPomodoroRecord} from './pomodoroRecords.js'
+import {RECORD_KEY} from './recordIntervals.js'
 import {createEncryption,unlockEncryption,forgetEncryption,changeEncryptionPassphrase} from './journalCrypto.js'
 import {finishLocalLogout,saveLogoutChoice,shouldClearOnLogout,LOGOUT_EVENT,createSyncSchedule,IDLE_SYNC_INTERVAL} from './localSession.js'
 
 const META='time-recording-sync-v2'
 const LOCAL_TIME='time-recording-local-updated-at-v1'
 const loadLocalTime=()=>{try{const value=localStorage.getItem(LOCAL_TIME);return Number.isFinite(Date.parse(value))?value:null}catch{return null}}
-const DATA_KEYS=new Set(['time-recording-preferences-v1','time-recording-v1','time-recording-categories-v1','time-recording-projects-v1','time-recording-deliverables-v1','time-recording-goals-v1','time-recording-todos-v1','time-recording-rewards-v1',META])
+const DATA_KEYS=new Set(['time-recording-preferences-v1',RECORD_KEY,'time-recording-categories-v1','time-recording-projects-v1','time-recording-deliverables-v1','time-recording-goals-v1','time-recording-todos-v1','time-recording-rewards-v1',META])
 const load=()=>{try{return JSON.parse(localStorage.getItem(META)||'null')}catch{return null}}
-export function useCloudSync(snapshot,onApply){
+export function useCloudSync(snapshot,onApply,onPomodoroRecords){
  const current=useRef(snapshot),apply=useRef(onApply),running=useRef(false),epoch=useRef(0),pending=useRef(false)
  current.current=snapshot;apply.current=onApply
  const [session,setSession]=useState(null),[meta,setMeta]=useState(load),[busy,setBusy]=useState(false)
@@ -75,12 +77,25 @@ export function useCloudSync(snapshot,onApply){
    if(event.key===LOGOUT_EVENT&&event.newValue){epoch.current++;schedule.current?.stop();forgetEncryption(unlocked.current);unlocked.current=null;window.location.reload();return}
    if(event.key!==null&&!DATA_KEYS.has(event.key))return
    if(event.oldValue===event.newValue)return
+   if(event.key===RECORD_KEY&&!external.current&&onPomodoroRecords){
+    try{
+     const previous=JSON.parse(event.oldValue??'[]'),next=JSON.parse(event.newValue)
+     const journal=current.current
+     if(Array.isArray(previous)&&Array.isArray(next)&&next.length>previous.length&&same(previous,journal.records)&&
+      same(previous,next.slice(0,previous.length))&&next.slice(previous.length).every(record=>
+       isPomodoroRecord(record)&&journal.categories.some(category=>category.name===record.category))){
+      current.current={...journal,records:next}
+      onPomodoroRecords(next)
+      return
+     }
+    }catch{/* Other ledger changes still require a refresh. */}
+   }
    external.current=true;epoch.current++;pending.current=true
    setExternalChange(true);setStatus('另一标签页修改了账本，需要刷新')
   }
   window.addEventListener('storage',changed)
   return()=>window.removeEventListener('storage',changed)
- },[])
+ },[onPomodoroRecords])
  const makePlan=async(mode='merge',automatic=false)=>{
   if(running.current||(automatic&&pending.current))return
   running.current=true;if(!automatic){setBusy(true);setError('')}

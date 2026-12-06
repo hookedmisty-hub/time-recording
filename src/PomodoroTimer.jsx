@@ -1,8 +1,9 @@
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {createLucideIcon,X} from 'lucide-react'
-import {summarizePomodoros,POMODORO_CONFIRM_MS,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining} from './pomodoro.js'
+import {summarizePomodoros,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining} from './pomodoro.js'
 import {duePomodoroCue,POMODORO_SOUND_GRACE_MS} from './pomodoroAudio.js'
 import {createPomodoroStore,POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
+import {isUncategorized} from './categories.js'
 
 const Tomato=createLucideIcon('Tomato',[
  ['path',{d:'M8 7C5 6.8 2.5 9.4 2.5 13c0 4.4 4 7.5 9.5 7.5s9.5-3.1 9.5-7.5c0-3.6-2.5-6.2-5.5-6',key:'outline'}],
@@ -51,10 +52,12 @@ export function PomodoroMetric({date,today}){
  </div>
 }
 
-export default function PomodoroTimer({available}){
+export default function PomodoroTimer({available,categories,recordFocus}){
  const {timer,run,revision}=useSyncExternalStore(pomodoroStore.subscribe,pomodoroStore.getSnapshot)
  const [now,setNow]=useState(()=>Date.now())
  const [audioContext,setAudioContext]=useState(null)
+ const [goalDraft,setGoalDraft]=useState(null)
+ const [recordError,setRecordError]=useState(null)
  const dialog=useRef(null)
  const abandonDialog=useRef(null)
  const abandonRun=useRef(null)
@@ -100,7 +103,7 @@ export default function PomodoroTimer({available}){
    const time=Date.now()
    setNow(time)
    if(nextDeadline===null&&time>=run.deadline+POMODORO_SOUND_GRACE_MS)window.clearInterval(ticker)
-   if((nextDeadline!==null&&time>=nextDeadline)||(audioContext?.state==='running'&&duePomodoroCue(run,time))){
+   if((nextDeadline!==null&&time>=nextDeadline)||(audioContext?.state==='running'&&duePomodoroCue(run,time,confirmDeadline))){
     void pomodoroStore.transact({audioContext}).catch(()=>{})
    }
   }
@@ -112,23 +115,40 @@ export default function PomodoroTimer({available}){
    document.removeEventListener('visibilitychange',refresh)
    audioContext?.removeEventListener('statechange',refresh)
   }
- },[nextDeadline,run,audioContext])
+ },[nextDeadline,confirmDeadline,run,audioContext])
 
  useEffect(()=>{
   if(pendingId&&!dialog.current.open)dialog.current.showModal()
   if(abandonDialog.current.open&&((!pendingId&&!running)||abandonRun.current!==runId))abandonDialog.current.close()
  },[pendingId,running,runId])
 
+ const tabStatus=running?`${clock} · ${POMODORO_PHASES[timer.phase].label}`:pending?`${confirmClock} · 待确认`:null
+ useEffect(()=>{
+  if(!tabStatus)return
+  const previous=document.title
+  document.title=`${tabStatus} · ${previous}`
+  return ()=>{document.title=previous}
+ },[tabStatus])
+
  const dispatch=useCallback(action=>{
   setNow(Date.now())
+  if(action.type==='confirm')setRecordError(null)
   const command=action.type==='start'?{...action,focusId:crypto.randomUUID()}:action
-  void pomodoroStore.transact({action:command,revision,runId:abandonRun.current,audioContext:audio.current}).catch(()=>{})
- },[revision])
+  void pomodoroStore.transact({action:command,revision,runId:abandonRun.current,audioContext:audio.current,recordFocus})
+   .catch(()=>{if(action.type==='confirm')setRecordError(pendingId)})
+ },[revision,pendingId,recordFocus])
  const status=timer.lastFinished==='focus'?'专注已确认':timer.lastFinished==='expired'?'确认已超时':timer.lastFinished?'休息结束':null
+ const recordMessage=timer.recordResult==='logged'?'已添加专注记录。':timer.recordResult==='partial'?'已记录尚未覆盖的时段。':timer.recordResult==='covered'?'这段时间已有记录，已计入番茄。':''
  const message=timer.lastFinished==='focus'
-  ? `已计入 1 个番茄。可以开始${POMODORO_PHASES[timer.phase].label}。`
+  ? `${recordMessage}可以开始${POMODORO_PHASES[timer.phase].label}。`
   : timer.lastFinished==='expired'?'确认已超时，本轮专注未计入累计。':timer.lastFinished?'休息结束。可以开始下一轮专注。':null
- const phaseName=timer.phase==='focus'?'专注':'休息'
+ const isFocus=timer.phase==='focus'
+ const phaseName=isFocus?'专注':'休息'
+ const draft=goalDraft?.revision===revision?goalDraft:null
+ const goal=draft?.text??timer.goal
+ const selectedCategory=draft?.categoryId??timer.categoryId
+ const categoryId=categories.some(item=>item.id===selectedCategory&&!isUncategorized(item))?selectedCategory:''
+ const goalChanged=goal.trim()!==timer.goal||(!running&&categoryId!==timer.categoryId)
 
  return <>
   {(available||running||pending||status)&&
@@ -147,12 +167,33 @@ export default function PomodoroTimer({available}){
     </button>
    </div>
    {pending
-    ? <p className="pomodoro-confirm-note" role="status">专注时间到了。请在倒计时结束前确认，才能计入累计。</p>
+    ? <p className="pomodoro-confirm-note" role="status">专注时间到了。请在倒计时结束前确认，保存专注记录。</p>
     : <div className="pomodoro-phases" role="group" aria-label="计时阶段">
      {Object.entries(POMODORO_PHASES).map(([phase,{label}])=>
       <button key={phase} type="button" className="secondary" aria-pressed={timer.phase===phase}
        disabled={running||phase==='longBreak'} onClick={()=>dispatch({type:'selectPhase',phase})}>{label}</button>)}
     </div>}
+   {isFocus&&!pending&&<form className="pomodoro-goal" onSubmit={event=>{
+    event.preventDefault()
+    if(goalChanged)dispatch({type:'setGoal',goal,categoryId:running?undefined:categoryId})
+   }}>
+    <label htmlFor="pomodoro-focus-goal">本轮专注目标</label>
+    <div className="pomodoro-goal-controls">
+     <input id="pomodoro-focus-goal" value={goal} maxLength={POMODORO_GOAL_LIMIT}
+      placeholder="例如：写完报告提纲" onChange={event=>setGoalDraft({...draft,revision,text:event.target.value})}/>
+     <button className="secondary" type="submit" disabled={!goalChanged}>保存</button>
+    </div>
+    {!running&&<label htmlFor="pomodoro-focus-category">记录分类
+     <select id="pomodoro-focus-category" value={categoryId}
+      onChange={event=>setGoalDraft({...draft,revision,categoryId:event.target.value})}>
+      <option value="">未分类</option>
+      {categories.filter(item=>!isUncategorized(item)).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+     </select>
+    </label>}
+   </form>}
+   {pending&&timer.goal&&<div className="pomodoro-goal pomodoro-goal-readonly">
+    <span>本轮专注目标</span><p>{timer.goal}</p>
+   </div>}
    <output className="pomodoro-countdown" role="timer" aria-live="off"
     aria-label={pending?'确认剩余时间':'剩余时间'}>{pending?confirmClock:clock}</output>
    {!pending&&<progress className="pomodoro-progress" aria-label="当前阶段进度" max={totalMs} value={totalMs-remaining}/>}
@@ -164,8 +205,9 @@ export default function PomodoroTimer({available}){
     {(running||pending)&&<button type="button" className="secondary" onClick={()=>{abandonRun.current=runId;abandonDialog.current.showModal()}}>放弃</button>}
     {pending&&<button type="button" className="primary" onClick={()=>dispatch({type:'confirm'})}>确认完成</button>}
     {!running&&!pending&&<button type="button" className="primary"
-     onClick={()=>{enableAudio();dispatch({type:'start'})}}>{timer.phase==='focus'?'开始':'开始休息'}</button>}
+     onClick={()=>{enableAudio();dispatch({type:'start',goal:isFocus?goal:undefined,categoryId:isFocus?categoryId:undefined})}}>{isFocus?'开始':'开始休息'}</button>}
    </div>
+   {pendingId&&recordError===pendingId&&<p className="form-error" role="alert">专注记录保存失败，请重试。</p>}
    <div role="status">{message&&<p className="pomodoro-completion">{message}</p>}</div>
   </dialog>
   <dialog ref={abandonDialog} className="modal pomodoro-dialog" role="alertdialog"

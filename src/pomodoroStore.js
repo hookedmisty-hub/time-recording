@@ -1,4 +1,4 @@
-import {initialPomodoro,readPomodoro,savePomodoroHistory,settlePomodoro,updatePomodoro} from './pomodoro.js'
+import {initialPomodoro,POMODORO_CONFIRM_MS,readPomodoro,savePomodoroHistory,settlePomodoro,updatePomodoro} from './pomodoro.js'
 import {duePomodoroCue,playPomodoroCue} from './pomodoroAudio.js'
 
 export const POMODORO_TIMER_KEY='time-recording-pomodoro-shared-v1'
@@ -96,22 +96,28 @@ export function createPomodoroStore({local=availableStorage('localStorage'),sess
   return current
  }
 
- function transact({action,revision,runId,audioContext}={}){
+ function transact({action,revision,runId,audioContext,recordFocus}={}){
   const apply=()=>{
    const current=migrate()
    const now=clock()
    const applies=action&&(action.type==='abandon'
     ? current.run?.id===runId&&(current.timer.deadline!==null||current.timer.pendingFocus)
     : current.revision===revision)
-   const timer=applies?updatePomodoro(current.timer,action,now):settlePomodoro(current.timer,now)
+   let timer=applies?updatePomodoro(current.timer,action,now):settlePomodoro(current.timer,now)
+   if(recordFocus&&timer.completedFocusId!==current.timer.completedFocusId){
+    const focus=settlePomodoro(current.timer,now)
+    timer={...timer,recordResult:recordFocus(focus.pendingFocus,focus.goal,focus.categoryId)}
+   }
    let run=current.run
    if(applies&&timer!==current.timer){
     if(action.type==='start'&&timer.deadline!==null)run=newRun(timer,action.focusId)
     if(action.type==='abandon')run=null
    }
    // Keep the last run after settlement so an audio-enabled tab can claim the end chime.
-   const cue=audioContext?.state==='running'?duePomodoroCue(run,now):null
-   if(cue)run={...run,[cue]:true}
+   const confirmDeadline=timer.pendingFocus?timer.pendingFocus.finishedAt+POMODORO_CONFIRM_MS:null
+   const cue=audioContext?.state==='running'?duePomodoroCue(run,now,confirmDeadline):null
+   if(cue==='confirmWarning')run={...run,lastConfirmWarningAt:now}
+   else if(cue)run={...run,[cue]:true}
    // Persist the round first so a later tab can repair a history write interrupted by tab closure.
    if(timer.completedFocusId!==current.timer.completedFocusId)saveHistory(current.timer)
    if(timer!==current.timer||run!==current.run){

@@ -7,20 +7,23 @@ export const POMODORO_PHASES={
 }
 
 export const POMODORO_CONFIRM_MS=5*60_000
+export const POMODORO_GOAL_LIMIT=120
 const FOCUS_ROUNDS_FOR_LONG_BREAK=4
+const FOCUS_STREAK_GAP_MS=10*60_000
 
 const duration=phase=>POMODORO_PHASES[phase].minutes*60_000
-const freshPhase=(timer,phase)=>({...timer,phase,remainingMs:duration(phase),deadline:null,focusId:null,pendingFocus:null,lastFinished:null})
-const discardFocus=timer=>({...freshPhase(timer,'focus'),focusStreak:0})
+const cleanGoal=value=>typeof value==='string'?value.trim().slice(0,POMODORO_GOAL_LIMIT):''
+const freshPhase=(timer,phase)=>({...timer,phase,remainingMs:duration(phase),deadline:null,focusId:null,pendingFocus:null,lastFinished:null,recordResult:null})
+const discardFocus=timer=>({...freshPhase(timer,'focus'),focusStreak:0,goal:'',categoryId:''})
 const expiredFocus=timer=>({...discardFocus(timer),lastFinished:'expired'})
 
 export function initialPomodoro(){
- return freshPhase({completed:0,focusStreak:0,completedFocusId:null},'focus')
+ return freshPhase({completed:0,focusStreak:0,completedFocusId:null,goal:'',categoryId:''},'focus')
 }
 
 export const pomodoroRemaining=(timer,now)=>timer.deadline===null?timer.remainingMs:Math.max(0,timer.deadline-now)
 
-export function settlePomodoro(timer,now){
+function settlePhase(timer,now){
  if(timer.pendingFocus&&now>=timer.pendingFocus.finishedAt+POMODORO_CONFIRM_MS)return expiredFocus(timer)
  if(timer.deadline===null||timer.deadline>now)return timer
  if(timer.phase!=='focus')return {...freshPhase(timer,'focus'),lastFinished:timer.phase}
@@ -28,7 +31,19 @@ export function settlePomodoro(timer,now){
  return {...freshPhase(timer,'focus'),pendingFocus:{
   id:timer.focusId??`previous-${timer.deadline}-${timer.remainingMs}`,
   finishedAt:timer.deadline,
+  startedAt:timer.deadline-timer.remainingMs,
  }}
+}
+
+function expireFocusStreak(timer,now){
+ const focusInProgress=timer.phase==='focus'&&(timer.deadline!==null||timer.pendingFocus)
+ return timer.focusStreak>0&&!focusInProgress&&now>=timer.completedFocusAt+FOCUS_STREAK_GAP_MS
+  ?{...timer,focusStreak:0}
+  :timer
+}
+
+export function settlePomodoro(timer,now){
+ return expireFocusStreak(settlePhase(timer,now),now)
 }
 
 export function readPomodoro(value){
@@ -45,6 +60,9 @@ export function readPomodoro(value){
   completedFocusId:null,
   focusId:value.phase==='focus'&&value.deadline!==null?`previous-${value.deadline}-${value.remainingMs}`:null,
  }
+ const goal=cleanGoal(timer.goal)
+ const categoryId=typeof timer.categoryId==='string'?timer.categoryId:''
+ if(timer.goal!==goal||timer.categoryId!==categoryId)timer={...timer,goal,categoryId}
  if(!hasStreak){
   timer={...timer,focusStreak:0}
   if(timer.phase==='longBreak'&&timer.deadline===null){
@@ -65,7 +83,8 @@ export function restorePomodoro(value,now){
 }
 
 export function updatePomodoro(timer,action,now){
- const current=settlePomodoro(timer,now)
+ const settled=settlePhase(timer,now)
+ const current=expireFocusStreak(settled,now)
  if(current.pendingFocus){
   if(action.type==='abandon')return discardFocus(current)
   if(action.type!=='confirm')return current
@@ -74,15 +93,22 @@ export function updatePomodoro(timer,action,now){
   const longBreak=focusStreak===FOCUS_ROUNDS_FOR_LONG_BREAK
   const phase=longBreak?'longBreak':'shortBreak'
   return {...freshPhase(current,phase),completed,focusStreak:longBreak?0:focusStreak,completedFocusId:current.pendingFocus.id,
-   completedFocusAt:current.pendingFocus.finishedAt,lastFinished:'focus'}
+   completedFocusAt:current.pendingFocus.finishedAt,goal:'',categoryId:'',lastFinished:'focus'}
  }
- if(current!==timer)return current
+ if(settled!==timer)return current
  switch(action.type){
   case 'start':
    return current.deadline!==null?current:{
     ...current,deadline:now+current.remainingMs,lastFinished:null,
     focusId:current.phase==='focus'?action.focusId:null,
+    goal:current.phase==='focus'&&action.goal!==undefined?cleanGoal(action.goal):current.goal,
+    categoryId:current.phase==='focus'&&typeof action.categoryId==='string'?action.categoryId:current.categoryId,
    }
+  case 'setGoal': {
+   const goal=cleanGoal(action.goal)
+   const categoryId=current.deadline===null&&typeof action.categoryId==='string'?action.categoryId:current.categoryId
+   return current.phase==='focus'&&(goal!==current.goal||categoryId!==current.categoryId)?{...current,goal,categoryId}:current
+  }
   case 'abandon':
    if(current.deadline===null)return current
    return current.phase==='focus'?discardFocus(current):freshPhase(current,current.phase)

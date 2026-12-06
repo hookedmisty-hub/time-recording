@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {summarizePomodoros,initialPomodoro,POMODORO_CONFIRM_MS,pomodoroRemaining,restorePomodoro,savePomodoroHistory,settlePomodoro,updatePomodoro} from '../src/pomodoro.js'
+import {summarizePomodoros,initialPomodoro,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,pomodoroRemaining,restorePomodoro,savePomodoroHistory,settlePomodoro,updatePomodoro} from '../src/pomodoro.js'
 import {duePomodoroCue,playPomodoroCue} from '../src/pomodoroAudio.js'
 import {createPomodoroStore,POMODORO_TIMER_KEY} from '../src/pomodoroStore.js'
+import {DEFAULT_CATEGORIES} from '../src/categories.js'
+import {addPomodoroRecords} from '../src/pomodoroRecords.js'
 
 test('an active timer keeps its deadline until abandoned',()=>{
  const started=updatePomodoro(initialPomodoro(),{type:'start',focusId:'active'},1000)
@@ -35,7 +37,7 @@ test('an ended focus awaits explicit confirmation and can be restored during the
  const pending=restorePomodoro(JSON.parse(JSON.stringify(started)),now)
  assert.equal(pending.completed,0)
  assert.equal(pending.deadline,null)
- assert.deepEqual(pending.pendingFocus,{id:'restore-focus',finishedAt:started.deadline})
+ assert.deepEqual(pending.pendingFocus,{id:'restore-focus',finishedAt:started.deadline,startedAt:1000})
  assert.equal(savePomodoroHistory(storage,pending),false)
  assert.equal(updatePomodoro(pending,{type:'start'},now),pending)
  const restored=restorePomodoro(JSON.parse(JSON.stringify(pending)),now)
@@ -86,6 +88,33 @@ test('four consecutive confirmed rounds earn a 15-minute break even after refres
   assert.equal(timer.completed,round)
   assert.equal(timer.focusStreak,round%4)
  }
+})
+
+test('a gap of ten minutes resets the long-break streak from the end of focus, even after a late confirmation',()=>{
+ const storage=memoryStorage()
+ let timer=initialPomodoro()
+ let now=1000
+ for(let round=1;round<=3;round++){
+  const focus=updatePomodoro(timer,{type:'start',focusId:`gap-${round}`},now)
+  now=focus.deadline+4*60_000
+  const rest=updatePomodoro(focus,{type:'confirm'},now)
+  savePomodoroHistory(storage,rest)
+  timer=updatePomodoro(rest,{type:'selectPhase',phase:'focus'},now)
+ }
+ const cutoff=timer.completedFocusAt+10*60_000
+ const persisted=JSON.parse(JSON.stringify(timer))
+ assert.equal(restorePomodoro(persisted,cutoff-1).focusStreak,3)
+ assert.equal(restorePomodoro(persisted,cutoff).focusStreak,0)
+ for(const [time,streak,phase] of [[cutoff-1,3,'longBreak'],[cutoff,0,'shortBreak'],[cutoff+1,0,'shortBreak']]){
+  const focus=updatePomodoro(persisted,{type:'start',focusId:'gap-next'},time)
+  assert.equal(focus.deadline,time+25*60_000)
+  assert.equal(focus.completed,3)
+  assert.equal(focus.focusStreak,streak)
+  const confirmed=updatePomodoro(focus,{type:'confirm'},focus.deadline)
+  assert.equal(confirmed.phase,phase)
+  assert.equal(confirmed.completed,4)
+ }
+ assert.equal(summarizePomodoros(storage).total,3)
 })
 
 test('abandoning focus or missing its confirmation restarts the streak without losing the total',()=>{
@@ -297,4 +326,154 @@ test('an existing timer migrates from session storage after a new tab has opened
  assert.equal(olderSession.getItem('time-recording-pomodoro-v1'),null)
  assert.equal(fresh.getSnapshot().timer.deadline,old.deadline)
  assert.equal(fresh.getSnapshot().run.id,'previous')
+})
+
+
+test('a focus goal follows the current round across tabs and remains visible for confirmation',async()=>{
+ const {at,tab}=sharedFixture()
+ const first=tab(),second=tab()
+ await sharedAction(first,{type:'setGoal',goal:'  写完报告提纲  '})
+ assert.equal(second.getSnapshot().timer.goal,'写完报告提纲')
+ await sharedAction(first,{type:'start',focusId:'goal-run'})
+ const started=second.getSnapshot().timer
+ assert.equal(started.goal,'写完报告提纲')
+ await sharedAction(second,{type:'setGoal',goal:'整理参考资料'})
+ assert.equal(first.getSnapshot().timer.deadline,started.deadline)
+ assert.equal(tab().getSnapshot().timer.goal,'整理参考资料')
+ at(started.deadline)
+ await first.transact()
+ assert.equal(second.getSnapshot().timer.goal,'整理参考资料')
+ await sharedAction(second,{type:'setGoal',goal:'已结束的轮次'})
+ assert.equal(second.getSnapshot().timer.goal,'整理参考资料')
+ await sharedAction(second,{type:'confirm'})
+ assert.equal(first.getSnapshot().timer.goal,'')
+ assert.equal(first.getSnapshot().timer.completed,1)
+})
+
+test('starting can save an edited goal, which is cleared if the round is abandoned or expires',()=>{
+ const goal='写'.repeat(POMODORO_GOAL_LIMIT+1)
+ const started=updatePomodoro(initialPomodoro(),{type:'start',focusId:'edited',goal},1000)
+ assert.equal(started.goal,goal.slice(0,POMODORO_GOAL_LIMIT))
+ assert.equal(updatePomodoro(started,{type:'abandon'},1001).goal,'')
+ assert.equal(settlePomodoro(started,started.deadline+POMODORO_CONFIRM_MS).goal,'')
+ const {goal:_goal,...legacy}=started
+ assert.equal(restorePomodoro(legacy,1001).goal,'')
+})
+
+
+test('confirming in two tabs logs the original time range once with the selected category',async()=>{
+ const {local,at,tab}=sharedFixture()
+ const first=tab(),second=tab()
+ const startedAt=new Date(2026,11,6,23,48,32).getTime()
+ at(startedAt)
+ await sharedAction(first,{type:'start',focusId:'with-category',goal:'写完提纲',categoryId:'核心科研'})
+ const deadline=first.getSnapshot().timer.deadline
+ at(deadline+120_000)
+ await first.transact()
+ let records=[],calls=0
+ const recordFocus=(focus,goal,categoryId)=>{
+  calls++
+  const result=addPomodoroRecords(records,DEFAULT_CATEGORIES,focus,goal,categoryId)
+  records=result.records
+  return result.status
+ }
+ const options={action:{type:'confirm'},revision:first.getSnapshot().revision,recordFocus}
+ await Promise.all([first.transact(options),second.transact(options)])
+ assert.equal(calls,1)
+ assert.equal(summarizePomodoros(local).total,1)
+ assert.equal(second.getSnapshot().timer.recordResult,'logged')
+ assert.deepEqual(records,[{id:'pomodoro:with-category:0',title:'写完提纲',date:'2026-12-06',start:'23:48',end:'00:13',
+  category:'核心工作',project:'未分类',note:'',coreMinutes:25}])
+})
+
+test('unselected categories use uncategorized and overlapping time is kept in existing records',()=>{
+ const focus={id:'with-overlap',startedAt:new Date(2026,11,6,9).getTime(),finishedAt:new Date(2026,11,6,9,25).getTime()}
+ const old={id:'existing',title:'已有记录',date:'2026-12-06',start:'09:05',end:'09:20',category:'生活事务'}
+ const result=addPomodoroRecords([old],DEFAULT_CATEGORIES,focus,'','')
+ assert.equal(result.status,'partial')
+ assert.equal(result.records[0],old)
+ assert.deepEqual(result.records.slice(1).map(({title,start,end,category})=>({title,start,end,category})),[
+  {title:'番茄专注',start:'09:00',end:'09:05',category:'未分类'},
+  {title:'番茄专注',start:'09:20',end:'09:25',category:'未分类'},
+ ])
+ assert.equal(addPomodoroRecords(result.records,DEFAULT_CATEGORIES,focus,'','').records,result.records)
+ const covered=[{...old,start:'08:50',end:'09:40'}]
+ assert.deepEqual(addPomodoroRecords(covered,DEFAULT_CATEGORIES,focus,'',''),{records:covered,status:'covered'})
+})
+
+test('confirmation can be retried after a record write fails',async()=>{
+ const {local,at,tab}=sharedFixture()
+ const first=tab()
+ await sharedAction(first,{type:'start',focusId:'retry'})
+ at(first.getSnapshot().timer.deadline)
+ await first.transact()
+ const action={type:'confirm'},revision=first.getSnapshot().revision
+ await assert.rejects(first.transact({action,revision,recordFocus(){throw new Error('storage unavailable')}}),/storage unavailable/)
+ assert.equal(first.getSnapshot().timer.pendingFocus.id,'retry')
+ assert.equal(summarizePomodoros(local).total,0)
+ await first.transact({action,revision,recordFocus:()=> 'logged'})
+ assert.equal(summarizePomodoros(local).total,1)
+})
+
+test('an unconfirmed round repeats the reminder every three seconds across tabs until expiry',async()=>{
+ const {at,tab}=sharedFixture()
+ const first=tab(),second=tab()
+ const one=audioFixture(),two=audioFixture()
+ await sharedAction(first,{type:'start',focusId:'unconfirmed'})
+ const deadline=first.getSnapshot().timer.deadline
+ at(deadline)
+ await first.transact({audioContext:one.context})
+ const reminder=deadline+POMODORO_CONFIRM_MS-60_000
+ at(reminder-1)
+ await second.transact({audioContext:two.context})
+ assert.equal(two.notes.length,0)
+ at(reminder)
+ await Promise.all([second.transact({audioContext:two.context}),first.transact({audioContext:one.context})])
+ assert.deepEqual(two.notes.map(note=>note.frequency.value),[587.33])
+ assert.equal(one.notes.length,3)
+ at(reminder+2999)
+ await first.transact({audioContext:one.context})
+ assert.equal(one.notes.length,3)
+ at(reminder+3000)
+ const reopened=tab()
+ await Promise.all([reopened.transact({audioContext:one.context}),second.transact({audioContext:two.context})])
+ assert.deepEqual(one.notes.map(note=>note.frequency.value),[523.25,659.25,783.99,587.33])
+ assert.equal(two.notes.length,1)
+ at(deadline+POMODORO_CONFIRM_MS)
+ await second.transact({audioContext:two.context})
+ assert.equal(second.getSnapshot().timer.lastFinished,'expired')
+ assert.equal(two.notes.length,1)
+})
+
+test('confirming before the last minute prevents the reminder',async()=>{
+ const {at,tab}=sharedFixture()
+ const first=tab()
+ const audio=audioFixture()
+ await sharedAction(first,{type:'start',focusId:'confirmed'})
+ const deadline=first.getSnapshot().timer.deadline
+ at(deadline)
+ await first.transact({audioContext:audio.context})
+ await sharedAction(first,{type:'confirm'})
+ at(deadline+POMODORO_CONFIRM_MS-60_000)
+ await first.transact({audioContext:audio.context})
+ assert.equal(audio.notes.length,3)
+})
+
+
+test('confirming after the beeps start stops subsequent reminders',async()=>{
+ const {at,tab}=sharedFixture()
+ const first=tab(),second=tab()
+ const audio=audioFixture()
+ await sharedAction(first,{type:'start',focusId:'confirmed-after-warning'})
+ const deadline=first.getSnapshot().timer.deadline
+ at(deadline)
+ await first.transact({audioContext:audio.context})
+ const reminder=deadline+POMODORO_CONFIRM_MS-60_000
+ at(reminder)
+ await first.transact({audioContext:audio.context})
+ at(reminder+1000)
+ await sharedAction(second,{type:'confirm'})
+ at(reminder+3000)
+ await first.transact({audioContext:audio.context})
+ assert.deepEqual(audio.notes.map(note=>note.frequency.value),[523.25,659.25,783.99,587.33])
 })
