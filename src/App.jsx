@@ -21,6 +21,7 @@ import ProjectStats from './ProjectStats.jsx'
 import DailyGoal from './DailyGoal.jsx'
 import RecordCalendar from './RecordCalendar.jsx'
 import PomodoroTimer, {PomodoroMetric} from './PomodoroTimer.jsx'
+import useMindfulnessAudio from './useMindfulnessAudio.js'
 import TodoList from './TodoList.jsx'
 import {TODO_KEY,loadTodos} from './todos.js'
 import Rewards, {RewardRules} from './Rewards.jsx'
@@ -29,11 +30,13 @@ import {parseBundle} from './backupBundle.js'
 import {DELIVERABLE_KEY,loadDeliverables,mergeDeliverables,clearDeliverableLinks} from './deliverables.js'
 import {researchAllocation} from './research.js'
 import {PROJECT_KEY,loadProjects,includeProjects,normalizeProjectRecords,UNASSIGNED_PROJECT} from './projects.js'
-import {CATEGORY_KEY,loadCategories,includeCategories,splitHourly,workCategory} from './categories.js'
+import {CATEGORY_KEY,loadCategories,includeCategories,keepUncategorizedLast,splitHourly,workCategory} from './categories.js'
 import { planImport } from './backup.js'
 import {RECORD_KEY as KEY,DAY_MINUTES as DAY,absoluteInterval} from './recordIntervals.js'
 import {addPomodoroRecords} from './pomodoroRecords.js'
+import {addTimedRecords,MINDFULNESS_RECORD_PREFIX} from './timedRecords.js'
 
+const MINDFULNESS_CATEGORY={id:'mindfulness-practice',name:'正念练习',color:'#818cf8',kind:'other'}
 const QUICK_GAP_PERIODS = [
   {label:'早晨',start:6*60,end:9*60},
   {label:'上午',start:9*60,end:12*60},
@@ -295,15 +298,32 @@ function App(){
     if(planTaskChanges?.length){let next=preferences.plans||[];for(const change of planTaskChanges)next=next.map(p=>p.id===change.planId?assignPlanTask(p,change.taskId,change.status,item.id):p);savePlans(next)}
     setRecords(old=>editing?old.map(r=>r.id===editing?item:r):[...old,item]);setShowForm(false);setError('')
   }
-  const recordFocus=(focus,goal,categoryId)=>{
+  const saveTimedRecords=addRecords=>{
     const latest=JSON.parse(localStorage.getItem(KEY)||'[]')
-    const result=addPomodoroRecords(latest,loadCategories(latest),focus,goal,categoryId)
+    const currentCategories=loadCategories(latest)
+    const result=addRecords(latest,currentCategories)
     if(result.records!==latest){
-      localStorage.setItem(KEY,JSON.stringify(result.records))
-      setRecords(normalizeProjectRecords(result.records))
+      const nextRecords=normalizeProjectRecords(result.records)
+      if(result.newCategory){
+        saveCategories(keepUncategorizedLast([...currentCategories,result.newCategory]),nextRecords)
+      }else{
+        localStorage.setItem(KEY,JSON.stringify(result.records))
+        setRecords(nextRecords)
+      }
     }
     return result.status
   }
+  const recordFocus=(focus,goal,categoryId)=>saveTimedRecords((latest,currentCategories)=>
+    addPomodoroRecords(latest,currentCategories,focus,goal,categoryId))
+  const recordMindfulness=session=>saveTimedRecords((latest,currentCategories)=>{
+    const existing=currentCategories.find(item=>item.name==='正念')??
+      currentCategories.find(item=>item.name===MINDFULNESS_CATEGORY.name)??currentCategories.find(item=>item.id===MINDFULNESS_CATEGORY.id)
+    const result=addTimedRecords(latest,{...session,id:MINDFULNESS_RECORD_PREFIX+session.id,title:'正念',category:existing??MINDFULNESS_CATEGORY})
+    return existing?result:{...result,newCategory:MINDFULNESS_CATEGORY}
+  })
+  const mindfulness=useMindfulnessAudio(recordMindfulness)
+  const mindfulnessActive=mindfulness.elapsed!==null
+  const mindfulnessClock=mindfulnessActive?`${String(Math.floor(mindfulness.elapsed/60)).padStart(2,'0')}:${String(mindfulness.elapsed%60).padStart(2,'0')}`:null
   const remove=id=>{if(window.confirm('确定删除这条记录吗？'))setRecords(old=>old.filter(r=>r.id!==id))}
   const clearAllRecords=()=>{
     if(!records.length)return
@@ -341,18 +361,34 @@ function App(){
   <option value="">仅记录到项目</option>{formDeliverables.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
  </select></label>}</div></details><p className="duration-preview">实际时长：{pretty(duration(form))}{form.end<form.start?' · 跨午夜':''}</p>{categoryInfo(form.category)?.kind==='core'&&<><label>其中{coreCategory.name}（分钟）<input aria-label={`${coreCategory.name}分钟数`} required type="number" min="0" max={duration(form)} step="1" placeholder="例如：45" value={form.coreMinutes??''} onChange={e=>{setForm({...form,coreMinutes:e.target.value});setError('')}}/></label><div className="duration-preview">总工作 {duration(form)} 分钟 · {coreCategory.name} {form.coreMinutes===''?'待填写':form.coreMinutes} 分钟 · {auxCategory.name} {form.coreMinutes===''?'待计算':Math.max(0,duration(form)-Number(form.coreMinutes))} 分钟。跨午夜时按每天时长比例分配。</div></>}{categoryInfo(form.category)?.kind==='research'&&<div className="duration-preview">全部 {duration(form)} 分钟计入辅助工作。</div>}<div className={`planlog-log-content${logPlan?" has-plan":""}`}>{logPlan&&<div className="planlog-log-references">{logPlans.map(logPlan=><section key={logPlan.id} className="planlog-log-reference" aria-label="关联计划参考"><h3>PLAN · {logPlan.title}</h3><div className="planlog-log-reference-grid"><section><h4>待办清单</h4>{logPlan.tasks.length?<ul>{tasksForLog(logPlan,form.id,records).map(task=><li key={task.id} className={task.status==='done'?'planlog-task-done':task.status==='cancelled'?'planlog-task-cancelled':''}><button type="button" className="planlog-task-toggle" aria-label={`计划待办 ${task.text}：${task.status}`} onClick={()=>logTaskStatus(logPlan,task)}>{task.status==='done'?'✓':''}</button> {task.text}</li>)}</ul>:<p>暂无待办</p>}</section><section><h4>计划笔记</h4><p>{logPlan.notes||'暂无笔记'}</p></section></div></section>)}</div>}<div className="planlog-log-work"><LogTasks tasks={form.logTasks} onChange={tasks=>setForm({...form,logTasks:tasks})}/><label className="planlog-log-note"><textarea aria-label="实际记录备注" rows={5} placeholder="记录实际进展、遇到的问题或补充说明" value={form.note} onChange={e=>setForm({...form,note:e.target.value})}/></label></div></div>{error&&<p className="form-error" role="alert">{error}</p>}</div><div className="actions"><button type="button" className="secondary" onClick={dismissRecord}>取消</button><button type="submit" className="primary">保存</button></div></form></div>)
 
-  return <div className="app"><aside className="sidebar"><div className="brand"><span className="brand-icon">◷</span><div><strong>时间账本</strong><small>记录时间，观察生活 · <button type="button" className="guide-link" onClick={()=>setShowGuide(true)}>使用指南</button><span className="sidebar-account account-indicator"><button type="button" className="account-status-link" aria-label={cloudSync.session?"已登录，打开账号与云同步":"未登录，打开登录或注册"} onClick={()=>setShowAccount(true)}>{cloudSync.session?'（已登录）':'（未登录）'}</button></span></small></div></div><nav>{[['today',Clock3,'今日概览'],['planlog',Columns3,'今日计划'],['history',CalendarDays,'周月计划'],['stats',ChartNoAxesCombined,'统计分析'],['deliverables',ClipboardList,'交付任务'],['rewards',PiggyBank,'心愿奖励']].map(([id,Icon,label])=><button key={id} className={`nav-btn ${tab===id?'active':''}`} onClick={()=>{if(id==='deliverables')openDeliverables(null);else setTab(id)}}><Icon size={18}/>{label}</button>)}<div className="management-settings">
+  return <div className="app"><aside className="sidebar"><div className="brand"><span className="brand-icon">◷</span><div><strong>时间账本</strong><small>记录时间，观察生活 · <button type="button" className="guide-link" onClick={()=>setShowGuide(true)}>使用指南</button><span className="sidebar-account account-indicator"><button type="button" className="account-status-link" aria-label={cloudSync.session?"已登录，打开账号同步":"未登录，打开登录或注册"} onClick={()=>setShowAccount(true)}>{cloudSync.session?'（已登录）':'（未登录）'}</button></span></small></div></div><nav>{[['today',Clock3,'今日概览'],['planlog',Columns3,'今日计划'],['history',CalendarDays,'周月计划'],['stats',ChartNoAxesCombined,'统计分析'],['deliverables',ClipboardList,'交付任务'],['rewards',PiggyBank,'心愿奖励']].map(([id,Icon,label])=><button key={id} className={`nav-btn ${tab===id?'active':''}`} onClick={()=>{if(id==='deliverables')openDeliverables(null);else setTab(id)}}><Icon size={18}/>{label}</button>)}<div className="management-settings">
     <button type="button" className="nav-btn management-toggle" aria-expanded={managementOpen} aria-controls="management-links" onClick={()=>setManagementOpen(open=>!open)}>
       <Settings size={18} aria-hidden="true"/>管理设置<ChevronDown size={14} aria-hidden="true"/>
     </button>
     <div id="management-links" className="management-links" hidden={!managementOpen}>
       <button className="nav-btn" onClick={()=>setShowCategories(true)}>分类管理</button>
       <button className="nav-btn" onClick={()=>setShowProjects(true)}>项目管理</button>
+      <button type="button" className="nav-btn" disabled={mindfulness.busy||mindfulnessActive} onClick={mindfulness.chooseFile}>正念音频</button>
       <button className="nav-btn" onClick={exportJSON}>一键导出</button>
-      <button className="nav-btn" onClick={()=>setShowAccount(true)}>账号与云同步</button>
+      <button className="nav-btn" onClick={()=>setShowAccount(true)}>账号同步</button>
     </div>
-  </div></nav><div className="sidebar-bottom">{cloudSync.enabled?'本地保存 · 云同步已启用':'本地保存 · 云同步未启用'}<br/>{cloudSync.preview?'同步有待确认内容，请打开账号与云同步':'建议定期导出备份'}</div></aside>
-  <main className="main"><header><div><div className="eyebrow">PERSONAL TIME JOURNAL · V3.5</div><h1>{tab==='today'?'今日概览':tab==='planlog'?'今日计划':tab==='stats'?'统计分析':tab==='rewards'?'心愿奖励':tab==='deliverables'?'交付任务':'周月计划'}</h1><EditableSubtitle value={preferences.subtitle} onSave={savePreferences}/>{tab==='today'&&currentStreak>0&&<p className="streak-banner" role="status">已连续达标{currentStreak}天！</p>}</div><div className="header-controls"><div className="backup-actions"><PomodoroTimer available={tab==='today'||tab==='planlog'} categories={categories} recordFocus={recordFocus}/>{tab==='rewards'&&<button className="secondary" onClick={()=>setShowRewardRules(true)}>查看规则</button>}{!(tab==='history'&&historyView==='week')&&<button className="primary" onClick={()=>openNew()}><Plus size={18}/> 添加记录</button>}</div></div></header>
+  </div></nav><div className="sidebar-bottom">{cloudSync.enabled?'本地保存 · 云同步已启用':'本地保存 · 云同步未启用'}<br/>{cloudSync.preview?'同步有待确认内容，请打开账号同步':'建议定期导出备份'}</div></aside>
+  <main className="main"><header><div><div className="eyebrow">PERSONAL TIME JOURNAL · V3.5</div><h1>{tab==='today'?'今日概览':tab==='planlog'?'今日计划':tab==='stats'?'统计分析':tab==='rewards'?'心愿奖励':tab==='deliverables'?'交付任务':'周月计划'}</h1><EditableSubtitle value={preferences.subtitle} onSave={savePreferences}/>{tab==='today'&&currentStreak>0&&<p className="streak-banner" role="status">已连续达标{currentStreak}天！</p>}</div>
+   <div className="header-controls">
+    <div className="backup-actions">
+     {tab==='today'&&<button type="button" className="secondary mindfulness-trigger" aria-label={mindfulness.savePending?'重试保存正念记录':'正念音频'}
+      title={mindfulness.savePending?'重试保存正念记录':mindfulnessActive?'结束正念':mindfulness.file?`播放 ${mindfulness.file.name}`:'选择正念音频'}
+      aria-pressed={mindfulness.file?mindfulnessActive:undefined} disabled={mindfulness.busy} onClick={mindfulness.toggle}>
+      🧘{mindfulnessClock&&<span className="mindfulness-elapsed" aria-hidden="true">{mindfulnessClock}</span>}
+     </button>}
+     <PomodoroTimer available={tab==='today'||tab==='planlog'} categories={categories} recordFocus={recordFocus}/>
+     {tab==='rewards'&&<button className="secondary" onClick={()=>setShowRewardRules(true)}>查看规则</button>}
+     {!(tab==='history'&&historyView==='week')&&<button className="primary" onClick={()=>openNew()}><Plus size={18}/> 添加记录</button>}
+    </div>
+    {mindfulness.message&&<p className="import-help" role="status">{mindfulness.message}</p>}
+   </div>
+  </header>
+  <input type="file" accept="audio/*,.aif,.aiff,.m4a,.opus,.oga,.flac" hidden aria-label="选择正念音频" ref={mindfulness.picker} onChange={mindfulness.saveFile}/>
   {showAccount&&<CloudAccount sync={cloudSync} onClose={()=>setShowAccount(false)}/>}
   {cloudSync.externalChange&&<div className="overlay" style={{zIndex:1000}}><section className="modal" role="alertdialog" aria-label="另一标签页已更新账本"><h2>另一标签页已更新账本</h2><p>请刷新此页载入最新内容，避免旧页面覆盖新数据。尚未保存的表单输入会在刷新后丢失。</p><button className="primary" onClick={()=>window.location.reload()}>刷新并载入最新账本</button></section></div>}
   {showGuide&&<div className="overlay" onClick={e=>{if(e.target===e.currentTarget)setShowGuide(false)}}><section className="modal category-modal guide" role="dialog" aria-modal="true" aria-labelledby="guide-title" onKeyDown={e=>{if(e.key==='Escape')setShowGuide(false)}}>
@@ -364,7 +400,7 @@ function App(){
       <li><h3>回顾时间分配</h3><p>「今日计划」安排当天时间块并对照实际记录；「周月计划」查看日历、安排日程与 DDL，在日视图查看具体活动。「统计分析」可查看近 7 天或整月的分类用时趋势、项目投入，以及睡眠作息和每日启动时间；通过下拉菜单选择要比较的分类。</p><div className="guide-example" aria-label="回顾入口"><span>周月计划 → 日视图查看具体条目</span><span>统计分析 → 观察投入与作息规律</span></div></li>
       <li><h3>备份与恢复</h3>
         <ul className="guide-backup-options">
-          <li><strong>云端备份：</strong>打开「管理设置 → 账号与云同步」，登录并按提示启用加密同步，保存好加密口令与恢复密钥。换设备时登录同一账号，用原加密口令解锁即可同步账本；需要手动更新时，点击「检查更新」。</li>
+          <li><strong>云端备份：</strong>打开「管理设置 → 账号同步」，登录并按提示启用加密同步，保存好加密口令与恢复密钥。换设备时登录同一账号，用原加密口令解锁即可同步账本；需要手动更新时，点击「检查更新」。</li>
           <li><strong>本地备份：</strong>点击「管理设置 → 一键导出」保存 JSON 文件。恢复时，到「周月计划 → 日视图 → 导入 JSON」选择备份并确认；如需一起恢复打卡项目、打卡记录、奖励规则等设置，勾选「同时恢复目标、奖励、待办与个性化设置」。</li>
         </ul>
       </li>

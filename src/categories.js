@@ -1,6 +1,6 @@
 export const CATEGORY_KEY='time-recording-categories-v1'
 export const DEFAULT_CATEGORIES=[
-  {id:'核心科研',name:'核心工作',color:'#a78bfa',kind:'core'},
+  {id:'核心科研',name:'主要工作',color:'#a78bfa',kind:'core'},
   {id:'辅助科研',name:'辅助工作',color:'#60a5fa',kind:'research'},
   ...[['学习成长','#34d399'],['生活事务','#fb923c'],['健康运动','#2dd4bf'],['娱乐社交','#f472b6'],['休息睡眠','#94a3b8'],['未分类','#64748b']].map(([name,color])=>({id:name,name,color,kind:'other'})),
 ]
@@ -21,7 +21,7 @@ export function loadCategories(records){
 }
 export function includeCategories(categories,records){
   const result=[...categories]
-  for(const r of records)if(!result.some(c=>c.name===r.category))result.push({id:crypto.randomUUID(),name:r.category,color:r.categoryColor||'#64748b',kind:r.categoryKind||(r.category==='核心科研'?'core':r.category==='辅助科研'?'research':'other')})
+  for(const r of records)if(!result.some(c=>c.name===r.category))result.push({id:crypto.randomUUID(),name:r.category,color:r.categoryColor||'#64748b',kind:r.categoryKind||(['核心科研','核心工作'].includes(r.category)?'core':r.category==='辅助科研'?'research':'other')})
   for(const kind of ['core','research']){
     if(result.some(c=>c.kind===kind))continue
     const fallback=workCategory([],kind)

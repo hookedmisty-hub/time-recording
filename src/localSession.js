@@ -1,6 +1,8 @@
 export const LOGOUT_EVENT='time-recording-logout-event'
 export const IDLE_SYNC_INTERVAL=5*60*1000
 const LOGOUT_CHOICE='time-recording-logout-choice'
+const CLEAR_EVENT_PREFIX='clear:'
+export const isJournalClearEvent=value=>value?.startsWith(CLEAR_EVENT_PREFIX)??false
 export function saveLogoutChoice(storage,clearLocal){storage.setItem(LOGOUT_CHOICE,clearLocal?'clear':'keep')}
 export function shouldClearOnLogout(storage){return storage.getItem(LOGOUT_CHOICE)!=='keep'}
 export function finishLocalLogout(local,session,clearLocal,eventId=`${Date.now()}-${crypto.randomUUID()}`){
@@ -11,13 +13,15 @@ export function finishLocalLogout(local,session,clearLocal,eventId=`${Date.now()
  local.setItem(LOGOUT_EVENT,eventId)
 }
 // Clear app-owned data only. Other apps on the same github.io origin are untouched.
+export function clearJournalStorage(storage){
+ if(!storage)return
+ const keys=Array.from({length:storage.length},(_,i)=>storage.key(i))
+ for(const key of keys)if(key?.startsWith('time-recording-')&&key!==LOGOUT_EVENT)storage.removeItem(key)
+}
 export function clearLocalJournal(local,session,eventId=`${Date.now()}-${crypto.randomUUID()}`){
- local.setItem(LOGOUT_EVENT,eventId)
- for(const storage of [local,session]){
-  if(!storage)continue
-  const keys=Array.from({length:storage.length},(_,i)=>storage.key(i))
-  for(const key of keys)if(key?.startsWith('time-recording-')&&key!==LOGOUT_EVENT)storage.removeItem(key)
- }
+ clearJournalStorage(local)
+ clearJournalStorage(session)
+ local.setItem(LOGOUT_EVENT,CLEAR_EVENT_PREFIX+eventId)
 }
 
 // Local changes debounce; foreground/reconnect events coalesce, and idle polling

@@ -21,7 +21,7 @@ function parse(value){
 }
 
 function newRun(timer,id){
- return {id,phase:timer.phase,deadline:timer.deadline,warningPlayed:false,finishPlayed:false}
+ return {id,phase:timer.phase,deadline:timer.deadline,startedAt:timer.deadline-timer.remainingMs,warningPlayed:false,finishPlayed:false}
 }
 
 export function createPomodoroStore({local=availableStorage('localStorage'),session=availableStorage('sessionStorage'),
@@ -116,7 +116,8 @@ export function createPomodoroStore({local=availableStorage('localStorage'),sess
    // Keep the last run after settlement so an audio-enabled tab can claim the end chime.
    const confirmDeadline=timer.pendingFocus?timer.pendingFocus.finishedAt+POMODORO_CONFIRM_MS:null
    const cue=audioContext?.state==='running'?duePomodoroCue(run,now,confirmDeadline):null
-   if(cue==='confirmWarning')run={...run,lastConfirmWarningAt:now}
+   if(cue==='countdown')run={...run,lastCountdownAt:now}
+   else if(cue==='confirmWarning')run={...run,lastConfirmWarningAt:now}
    else if(cue)run={...run,[cue]:true}
    // Persist the round first so a later tab can repair a history write interrupted by tab closure.
    if(timer.completedFocusId!==current.timer.completedFocusId)saveHistory(current.timer)

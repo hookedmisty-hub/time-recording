@@ -1,12 +1,12 @@
 import {useId,useRef,useState} from 'react'
 import {X} from 'lucide-react'
 import {parsePlanImport,previewPlanImport} from './plans.js'
+import {workCategory} from './categories.js'
 
 const EXAMPLE_PLAN={
  title:'整理资料',
  start:'09:00',
  end:'10:30',
- category:'核心工作',
  project:'项目1',
  deliverable:'整理报告',
  tasks:['阅读材料','记下要点'],
@@ -26,7 +26,8 @@ export default function PlanImport({date,plans,categories,projects,deliverables,
  const [reading,setReading]=useState(false)
  const [error,setError]=useState('')
  const [copyStatus,setCopyStatus]=useState('')
- const template=JSON.stringify({plans:[{date,...EXAMPLE_PLAN}]},null,2)
+ const exampleCategory=workCategory(categories,'core').name
+ const template=JSON.stringify({plans:[{date,...EXAMPLE_PLAN,category:exampleCategory}]},null,2)
  const preview=staged&&previewPlanImport(plans,staged)
  const catalog={categories,projects,deliverables}
  const byDate=new Map()
@@ -120,7 +121,7 @@ export default function PlanImport({date,plans,categories,projects,deliverables,
            <strong>{EXAMPLE_PLAN.title}</strong>
            <div className="planlog-block-meta">
             <small>{EXAMPLE_PLAN.start}–{EXAMPLE_PLAN.end} · 0/{EXAMPLE_PLAN.tasks.length}</small>
-            <ImportTags names={[EXAMPLE_PLAN.category,EXAMPLE_PLAN.project]}/>
+            <ImportTags names={[exampleCategory,EXAMPLE_PLAN.project]}/>
            </div>
           </div>
           <ul className="planlog-inline-tasks">

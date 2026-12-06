@@ -1,7 +1,10 @@
 import {useEffect,useRef,useState} from 'react'
 import {canChangeCurrency,hasRewardRules,money,rewardRule,scheduleRewardRule,shiftDay} from './rewards.js'
+import {workCategory} from './categories.js'
 
-export default function RewardWizard({state,summary,today,onSave,onClose}){
+export default function RewardWizard({categories,state,summary,today,onSave,onClose}){
+ const core=workCategory(categories,'core').name
+ const auxiliary=workCategory(categories,'research').name
  const current=state.pending?.rule||rewardRule(state,today)
  const currencyEditable=canChangeCurrency(state,summary)
  const [fields,setFields]=useState({currency:currencyEditable&&!state.rule?'CNY':current.currency,price:'',hours:'',weeks:'',weeklyHours:'',method:'hours',bonus:!!(current.coreBonus||current.streakStep),coreBonus:String(current.coreBonus),streakStep:String(current.streakStep),streakMax:String(current.streakMax),coupon:!!current.couponMinimum,minimum:state.rule||state.pending?String(current.couponMinimum/100):'',couponPercent:String(current.couponPercent)})
@@ -34,7 +37,7 @@ export default function RewardWizard({state,summary,today,onSave,onClose}){
    {fields.method==='hours'?amount('hours','总投入小时数',0.1,100000):<div className="form-row">{amount('weeklyHours','每周小时数',0.1,168)}{amount('weeks','计划积累周数',0.1,520)}</div>}
    <label className="wizard-toggle"><strong className="wizard-question">4. 是否设置额外鼓励机制？</strong><input type="checkbox" checked={fields.bonus} onChange={e=>update('bonus',e.target.checked)}/></label>
    {fields.bonus&&<div className="wizard-options">
-    {amount('coreBonus','核心工作加成（%）',0,100,'1')}
+    {amount('coreBonus',`${core}加成（%）`,0,100,'1')}
     <div className="form-row">{amount('streakStep','连续达标每天增加（%）',0,100,'1')}{amount('streakMax','连续达标加成上限（%）',0,100,'1')}</div>
    </div>}
    <label className="wizard-toggle"><strong className="wizard-question">5. 是否开启年度大件奖励券？</strong><input type="checkbox" checked={fields.coupon} onChange={e=>update('coupon',e.target.checked)}/></label>
@@ -50,8 +53,8 @@ export default function RewardWizard({state,summary,today,onSave,onClose}){
   {preview&&<section className="settings-restore" aria-label="奖励规则预览">
    <h3>规则预览</h3>
    <p>生效日 {preview.date} · 当前累计保留 {money(summary.earned,rewardRule(state,today).currency)} · 可用余额 {money(summary.balance,rewardRule(state,today).currency)}</p>
-   <p>辅助工作 {format(preview.rule.rate)}／小时，核心工作 {format(preview.rule.rate*(1+preview.rule.coreBonus/100))}／小时。</p>
-   <p>未计连续加成时，参考物品约需 {(preview.price/preview.rule.rate).toFixed(1)} 小时辅助工作，核心与辅助各半时约需 {(preview.price/(preview.rule.rate*(1+preview.rule.coreBonus/200))).toFixed(1)} 小时。</p>
+   <p>{auxiliary} {format(preview.rule.rate)}／小时，{core} {format(preview.rule.rate*(1+preview.rule.coreBonus/100))}／小时。</p>
+   <p>未计连续加成时，参考物品约需 {(preview.price/preview.rule.rate).toFixed(1)} 小时{auxiliary}，{core}与{auxiliary}各半时约需 {(preview.price/(preview.rule.rate*(1+preview.rule.coreBonus/200))).toFixed(1)} 小时。</p>
    <p>连续达标每天增加 {preview.rule.streakStep}%，最高 {preview.rule.streakMax}%。{preview.rule.couponMinimum?`年度券门槛 ${format(preview.rule.couponMinimum)}，用券后需原价的 ${preview.rule.couponPercent}%。`:'年度券关闭。'}</p>
    <button type="button" className="primary" onClick={()=>{try{if(onSave(scheduleRewardRule(state,summary,today,preview.rule)))onClose();else setError('保存失败，请刷新后重试。')}catch(err){setError(err.message)}}}>确认应用规则</button>
   </section>}

@@ -100,6 +100,9 @@ form label.midnight-option{display:flex;align-items:center;gap:8px}form .midnigh
 .calendar-days>button.research-light{background:#4c3978;color:#f5efff}.calendar-days>button.research-medium{background:#8b6cda;color:#140d27}.calendar-days>button.research-dark{background:#c4b5fd;color:#21143d}
 
 .category-fields{grid-template-columns:minmax(0,1fr) 145px 145px;align-items:start}
+.category-import{max-width:100%;font-size:13px;font-weight:600;white-space:nowrap}
+.category-import input{width:200px;min-width:0;font-size:12px;font-weight:400}
+.category-import input::file-selector-button{font:inherit}
 .category-color-field{display:grid;gap:7px;font-size:12px;color:#b8c3d5}
 .category-color-controls{display:grid;grid-template-columns:36px minmax(0,1fr);gap:7px}
 .category-fields input,.category-fields select{height:36px}
@@ -240,9 +243,12 @@ form label.midnight-option{display:flex;align-items:center;gap:8px}form .midnigh
 .account-actions>.secondary{justify-content:center;min-height:40px;padding:9px 8px;font-size:13px;font-weight:600;white-space:nowrap}
 .account-actions>.secondary:disabled{opacity:.45;cursor:default}
 .logout-confirm-overlay{z-index:40}
-.logout-confirm h2{line-height:1.5}
-.logout-confirm p{font-size:13px;line-height:1.7;color:#aebbd0}
-.logout-confirm p.form-error{color:#fca5a5}
+.logout-confirm h2,.account-clear-confirm h2{line-height:1.5}
+.logout-confirm p,.account-clear-confirm p{font-size:13px;line-height:1.7;color:#aebbd0}
+.logout-confirm p.form-error,.account-clear-confirm p.form-error{color:#fca5a5}
+.account-clear-confirm{color:inherit}
+.account-clear-confirm::backdrop{background:#0b101bc9}
+.account-clear-button.secondary{border-color:#8c4555;background:#482936;color:#fecaca}
 .logout-options{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
 .logout-options button{justify-content:center;font-size:13px;min-height:42px}
 .logout-options .logout-cancel{grid-column:1/-1;background:transparent;border-color:transparent;color:#9aa8bf}
@@ -339,7 +345,8 @@ form label.midnight-option{display:flex;align-items:center;gap:8px}form .midnigh
 .header-account{margin:0;color:#b9acd9;font-size:13px;line-height:1.5;text-align:right;overflow-wrap:anywhere;max-width:100%}
 .header-controls>.backup-actions{justify-content:flex-end}
 .pomodoro-trigger{white-space:nowrap}
-.pomodoro-trigger-time{color:#c4b5fd;font-variant-numeric:tabular-nums}
+.mindfulness-trigger[aria-pressed=true]{background:#30254a;border-color:#a78bfa}
+.pomodoro-trigger-time,.mindfulness-elapsed{color:#c4b5fd;font-variant-numeric:tabular-nums}
 .pomodoro-dialog{width:min(410px,calc(100% - 32px));color:#e8ecf5}
 .pomodoro-dialog::backdrop{background:#0b101bc9}
 .pomodoro-dialog .modal-header{margin-bottom:16px}
@@ -349,9 +356,10 @@ form label.midnight-option{display:flex;align-items:center;gap:8px}form .midnigh
 .pomodoro-phases>button:disabled{cursor:default}
 .pomodoro-phases>button:disabled:not([aria-pressed="true"]){opacity:.45}
 .pomodoro-goal{display:grid;gap:6px;margin-top:14px}
+.pomodoro-dialog .pomodoro-goal>label{font-size:12px;line-height:1.4}
 .pomodoro-goal-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
-.pomodoro-goal-controls input,.pomodoro-goal select{min-width:0;padding:8px 10px;font-size:13px}
-.app .pomodoro-goal-controls .secondary{min-height:34px;padding:6px 10px;font-size:12px}
+#pomodoro-focus-goal,#pomodoro-focus-category{min-width:0;padding:8px 10px;font-size:13px;font-weight:500;line-height:1.4}
+.app .pomodoro-goal-controls .secondary{min-height:34px;padding:6px 10px;font-size:12px;font-weight:600;line-height:1.4}
 .pomodoro-goal-readonly span{color:#c0cadb;font-size:12px;font-weight:600}
 .pomodoro-goal-readonly p{margin:0;color:#e8ecf5;font-size:13px;overflow-wrap:anywhere}
 .pomodoro-countdown{display:block;text-align:center;margin:17px 0 8px;font-size:clamp(44px,12vw,58px);line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums}

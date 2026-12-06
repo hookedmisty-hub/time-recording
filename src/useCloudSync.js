@@ -3,17 +3,18 @@ import {useEffect,useRef,useState} from 'react'
 import {cloudClient,accountClient} from './cloudClient.js'
 import {readJournal,writeJournal} from './syncTransport.js'
 import {clone,mergeJournal,same,validateJournal,directionPlan} from './syncModel.js'
-import {isPomodoroRecord} from './pomodoroRecords.js'
+import {isTimedRecord} from './timedRecords.js'
+import {clearMindfulnessAudio} from './mindfulnessAudioStorage.js'
 import {RECORD_KEY} from './recordIntervals.js'
 import {createEncryption,unlockEncryption,forgetEncryption,changeEncryptionPassphrase} from './journalCrypto.js'
-import {finishLocalLogout,saveLogoutChoice,shouldClearOnLogout,LOGOUT_EVENT,createSyncSchedule,IDLE_SYNC_INTERVAL} from './localSession.js'
+import {clearJournalStorage,clearLocalJournal,finishLocalLogout,isJournalClearEvent,saveLogoutChoice,shouldClearOnLogout,LOGOUT_EVENT,createSyncSchedule,IDLE_SYNC_INTERVAL} from './localSession.js'
 
 const META='time-recording-sync-v2'
 const LOCAL_TIME='time-recording-local-updated-at-v1'
 const loadLocalTime=()=>{try{const value=localStorage.getItem(LOCAL_TIME);return Number.isFinite(Date.parse(value))?value:null}catch{return null}}
 const DATA_KEYS=new Set(['time-recording-preferences-v1',RECORD_KEY,'time-recording-categories-v1','time-recording-projects-v1','time-recording-deliverables-v1','time-recording-goals-v1','time-recording-todos-v1','time-recording-rewards-v1',META])
 const load=()=>{try{return JSON.parse(localStorage.getItem(META)||'null')}catch{return null}}
-export function useCloudSync(snapshot,onApply,onPomodoroRecords){
+export function useCloudSync(snapshot,onApply,onTimedRecords){
  const current=useRef(snapshot),apply=useRef(onApply),running=useRef(false),epoch=useRef(0),pending=useRef(false)
  current.current=snapshot;apply.current=onApply
  const [session,setSession]=useState(null),[meta,setMeta]=useState(load),[busy,setBusy]=useState(false)
@@ -36,9 +37,12 @@ export function useCloudSync(snapshot,onApply,onPomodoroRecords){
  const sessionRef=useRef(session),metaRef=useRef(meta),securityRef=useRef(security)
  sessionRef.current=session;metaRef.current=meta;securityRef.current=security
  const persist=next=>{localStorage.setItem(META,JSON.stringify(next));metaRef.current=next;setMeta(next)}
- const clearAndReload=async(clearLocal=true)=>{
+ const stopLocalSync=()=>{
   epoch.current++;pending.current=true;schedule.current?.stop()
   forgetEncryption(unlocked.current);unlocked.current=null;cipherCache.current=null;sessionRef.current=null
+ }
+ const clearAndReload=async(clearLocal=true)=>{
+  stopLocalSync()
   await clearDeviceUnlocks().catch(()=>{})
   finishLocalLogout(window.localStorage,window.sessionStorage,clearLocal)
   window.location.reload()
@@ -74,18 +78,23 @@ export function useCloudSync(snapshot,onApply,onPomodoroRecords){
  const guard=(id,token)=>{if(epoch.current!==token||sessionRef.current?.user.id!==id)throw new Error('账号或同步状态已变化，已停止本次操作。')}
  useEffect(()=>{
   const changed=event=>{
-   if(event.key===LOGOUT_EVENT&&event.newValue){epoch.current++;schedule.current?.stop();forgetEncryption(unlocked.current);unlocked.current=null;window.location.reload();return}
+   if(event.key===LOGOUT_EVENT&&event.newValue){
+    stopLocalSync()
+    try{if(isJournalClearEvent(event.newValue))clearJournalStorage(window.sessionStorage)}
+    finally{window.location.reload()}
+    return
+   }
    if(event.key!==null&&!DATA_KEYS.has(event.key))return
    if(event.oldValue===event.newValue)return
-   if(event.key===RECORD_KEY&&!external.current&&onPomodoroRecords){
+   if(event.key===RECORD_KEY&&!external.current&&onTimedRecords){
     try{
      const previous=JSON.parse(event.oldValue??'[]'),next=JSON.parse(event.newValue)
      const journal=current.current
      if(Array.isArray(previous)&&Array.isArray(next)&&next.length>previous.length&&same(previous,journal.records)&&
       same(previous,next.slice(0,previous.length))&&next.slice(previous.length).every(record=>
-       isPomodoroRecord(record)&&journal.categories.some(category=>category.name===record.category))){
+       isTimedRecord(record)&&journal.categories.some(category=>category.name===record.category))){
       current.current={...journal,records:next}
-      onPomodoroRecords(next)
+      onTimedRecords(next)
       return
      }
     }catch{/* Other ledger changes still require a refresh. */}
@@ -95,7 +104,7 @@ export function useCloudSync(snapshot,onApply,onPomodoroRecords){
   }
   window.addEventListener('storage',changed)
   return()=>window.removeEventListener('storage',changed)
- },[onPomodoroRecords])
+ },[onTimedRecords])
  const makePlan=async(mode='merge',automatic=false)=>{
   if(running.current||(automatic&&pending.current))return
   running.current=true;if(!automatic){setBusy(true);setError('')}
@@ -187,6 +196,23 @@ export function useCloudSync(snapshot,onApply,onPomodoroRecords){
   })
  }
  const pause=()=>{epoch.current++;pending.current=false;if(metaRef.current)persist({...metaRef.current,enabled:false});setPreview(null);setStatus('已暂停同步')}
+ const clearLocalData=async()=>{
+  if(loggingOut.current||running.current||sessionRef.current)return
+  loggingOut.current=true;setBusy(true);setError('')
+  try{
+   const {data,error}=await cloudClient.auth.getSession()
+   if(error)throw error
+   if(data.session||sessionRef.current)throw new Error('请退出登录后再清空本地数据。')
+   stopLocalSync()
+   await Promise.all([clearDeviceUnlocks(),clearMindfulnessAudio()])
+   if(sessionRef.current)throw new Error('登录状态已变化，请退出登录后重试。')
+   clearLocalJournal(window.localStorage,window.sessionStorage)
+   window.location.reload()
+  }catch(err){
+   loggingOut.current=false;setBusy(false)
+   setError(`本地数据清理未完成，请重试。${err?.message??''}`)
+  }
+ }
  const logout=async(clearLocal=true)=>{
   if(loggingOut.current)return
   loggingOut.current=true;epoch.current++;pending.current=true;schedule.current?.stop();cipherCache.current=null;setBusy(true);setError('');setPreview(null)
@@ -288,7 +314,7 @@ export function useCloudSync(snapshot,onApply,onPomodoroRecords){
  // The polling callbacks use refs so they always read the latest local data.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[session?.user.id,meta?.enabled,meta?.userId])
- return {session,busy,status,error,setError,preview,setPreview,makePlan,confirm,choose,setMode,pause,logout,meta,security,setSecurity,setup,unlock,lock,changePassphrase,externalChange,localUpdatedAt,
+ return {session,busy,status,error,setError,preview,setPreview,makePlan,confirm,choose,setMode,pause,logout,clearLocalData,meta,security,setSecurity,setup,unlock,lock,changePassphrase,externalChange,localUpdatedAt,
   hasUnsyncedChanges:session&&(!meta?.base||!same(snapshot,meta.base)),
   remembered,setRememberDevice,confirmRecoverySaved,
   enabled:meta?.enabled&&meta?.userId===session?.user.id,

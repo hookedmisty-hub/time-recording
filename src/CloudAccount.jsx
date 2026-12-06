@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useRef,useState} from 'react'
 import {cloudClient as client} from './cloudClient.js'
 import EncryptionControls from './EncryptionControls.jsx'
 
@@ -9,6 +9,7 @@ export default function CloudAccount({onClose,sync}){
  const [authBusy,setAuthBusy]=useState(false)
  const [message,setMessage]=useState('')
  const [showLogout,setShowLogout]=useState(false)
+ const clearDataDialog=useRef(null)
  const formatTime=value=>value?new Date(value).toLocaleString(undefined,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'未知（尚未记录）'
  const newer=preview?.localUpdatedAt&&preview?.remote.updatedAt?Math.sign(Date.parse(preview.localUpdatedAt)-Date.parse(preview.remote.updatedAt)):0
  const modeLabel={upload:'本地覆盖云端',restore:'云端覆盖本地',merge:'合并'}
@@ -38,7 +39,7 @@ export default function CloudAccount({onClose,sync}){
   finally{setAuthBusy(false)}
  }
  return <div className="overlay"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="account-title" inert={showLogout} aria-hidden={showLogout||undefined}>
-  <div className="modal-header"><h2 id="account-title">账号与云同步</h2><button className="close" disabled={busy||authBusy} onClick={onClose} aria-label="关闭账号设置">✕</button></div>
+  <div className="modal-header"><h2 id="account-title">账号同步</h2><button className="close" disabled={busy||authBusy} onClick={onClose} aria-label="关闭账号设置">✕</button></div>
   {session?<>
    <p>已登录 {session.user.email}</p>
    <p role="status">{status}</p>
@@ -85,6 +86,7 @@ export default function CloudAccount({onClose,sync}){
    <label>邮箱<input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label>
    <label>密码<input type="password" autoComplete="current-password" minLength={6} required value={password} onChange={e=>setPassword(e.target.value)}/></label>
    <div className="actions">
+    <button className="secondary" type="button" disabled={busy||authBusy} onClick={()=>{setError('');clearDataDialog.current.showModal()}}>清空数据</button>
     <button className="secondary" type="submit" value="register" disabled={busy||authBusy}>注册账号</button>
     <button className="primary" type="submit" value="login" disabled={busy||authBusy}>登录</button>
    </div>
@@ -92,6 +94,17 @@ export default function CloudAccount({onClose,sync}){
   {message&&<p role="status">{message}</p>}
   {error&&<p className="form-error" role="alert">{error}</p>}
  </section>
+ <dialog ref={clearDataDialog} className="modal account-clear-confirm" role="alertdialog"
+  aria-labelledby="account-clear-title" aria-describedby="account-clear-description"
+  onCancel={event=>{if(busy)event.preventDefault()}}>
+  <h2 id="account-clear-title">确认清空数据？</h2>
+  <p id="account-clear-description">此操作会清空当前浏览器中的时间账本，包括活动记录、计划、待办、打卡、番茄记录、设置和已选正念音频。清空后无法撤销。已同步的数据仍可从云端恢复。</p>
+  <div className="actions">
+   <button className="secondary" type="button" disabled={busy} onClick={()=>clearDataDialog.current.close()}>取消</button>
+   <button className="secondary account-clear-button" type="button" disabled={busy||Boolean(session)} onClick={sync.clearLocalData}>{busy?'正在清空…':'确认清空'}</button>
+  </div>
+  {error&&<p className="form-error" role="alert">{error}</p>}
+ </dialog>
  {showLogout&&<div className="overlay logout-confirm-overlay" onClick={e=>{if(e.target===e.currentTarget&&!busy)setShowLogout(false)}} onKeyDown={e=>{if(e.key==='Escape'&&!busy){e.stopPropagation();setShowLogout(false)}}}>
   <section className="modal logout-confirm" role="alertdialog" aria-modal="true" aria-labelledby="logout-confirm-title" aria-describedby="logout-confirm-description">
    <h2 id="logout-confirm-title">退出时是否清空本地数据？</h2>
