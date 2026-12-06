@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {Check,Plus,Trash2,Pencil} from 'lucide-react'
+import {Check,Plus,Trash2,Pencil,ListTodo} from 'lucide-react'
 export default function TodoList({date,items,onChange,viewFirst=false}){
  const [editingList,setEditingList]=useState(false)
  const canEdit=!viewFirst||editingList
@@ -10,7 +10,7 @@ export default function TodoList({date,items,onChange,viewFirst=false}){
  const add=e=>{e.preventDefault();if(items.length>=5||!text.trim())return;if(save([...items,{id:crypto.randomUUID(),text:text.trim(),done:false}]))setText('')}
  return <section className={`card todo-card${viewFirst?(editingList?' is-editing':' is-viewing'):''}`}>
   <div className="card-title">
-   <h2>当日待办</h2>
+   <h2><ListTodo className="todo-heading-icon" size={17} aria-hidden="true"/>当日待办</h2>
    <span>{items.filter(x=>x.done).length} / {items.length} 已完成</span>
    {viewFirst&&<button type="button" className="icon-btn todo-mode-button"
     aria-label={editingList?'结束编辑待办':'编辑待办清单'}

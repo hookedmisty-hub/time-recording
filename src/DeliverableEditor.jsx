@@ -2,6 +2,8 @@ import TemporalInput from './TemporalInput.jsx'
 import {Check,Pencil,Trash2,X} from 'lucide-react'
 import {useEffect,useState} from 'react'
 
+const timeKeys=['dueAt','milestoneAt','completedAt']
+
 function localInput(value){
  if(!value)return ''
  const instant=new Date(value)
@@ -22,6 +24,7 @@ export default function DeliverableEditor({project,items,records,onChange,onRemo
  const [now,setNow]=useState(()=>Date.now())
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return ()=>clearInterval(timer)},[])
  const [draft,setDraft]=useState(null)
+ const [times,setTimes]=useState({})
  const [error,setError]=useState('')
  const [deleteItemId,setDeleteItemId]=useState(null)
  const busy=Boolean(draft)||items.some(item=>item.id===deleteItemId)
@@ -29,17 +32,21 @@ export default function DeliverableEditor({project,items,records,onChange,onRemo
  const completed=items.filter(item=>item.completedAt)
  const savedItem=items.find(item=>item.id===draft?.id)
  const update=patch=>{setDraft(old=>({...old,...patch}));setError('')}
- const open=item=>{setDraft(item);setError('')}
+ const open=item=>{
+  setDraft(item)
+  setTimes(item?Object.fromEntries(timeKeys.map(key=>[key,localInput(item[key])])):{})
+  setError('')
+ }
+ const setTimeInput=(key,value)=>{setTimes(current=>({...current,[key]:value}));setError('')}
  const requestDelete=id=>{setDeleteItemId(id);setError('')}
  const save=e=>{
   e.preventDefault()
   const name=draft.name.trim(),milestoneName=draft.milestoneName.trim()
   if(!name)return setError('请输入交付项名称。')
-  const fields=new FormData(e.currentTarget)
   const item={...draft,name,milestoneName}
   try{
-   for(const key of ['dueAt','milestoneAt','completedAt']){
-    const value=fields.get(key)
+   for(const key of timeKeys){
+    const value=times[key]
     item[key]=value===localInput(draft[key])?draft[key]:fromLocal(value)
    }
   }catch(err){return setError(err.message)}
@@ -51,18 +58,18 @@ export default function DeliverableEditor({project,items,records,onChange,onRemo
   try{onRemove(id)}catch{return setError('删除失败，请检查浏览器存储后重试。')}
   requestDelete(null)
  }
- const setTime=(event,key,value)=>{
-  event.currentTarget.form.elements.namedItem(key).value=localInput(value)
+ const setTime=(key,value)=>{
+  setTimeInput(key,localInput(value))
   update({[key]:value})
  }
  const timeField=(label,key,markLabel,clearLabel)=><div className="deliverable-time-field">
   <label htmlFor={draft.id+'-'+key}>{label}</label>
   <div className="deliverable-time-controls">
-   <TemporalInput id={draft.id+'-'+key} name={key} type="datetime-local" defaultValue={localInput(draft[key])}/>
-   {markLabel&&<button type="button" className="deliverable-time-action mark" aria-label={markLabel} title={markLabel+'（记为现在）'} onClick={e=>setTime(e,key,new Date().toISOString())}>
+   <TemporalInput id={draft.id+'-'+key} type="datetime-local" value={times[key]} onChange={e=>setTimeInput(key,e.target.value)}/>
+   {markLabel&&<button type="button" className="deliverable-time-action mark" aria-label={markLabel} title={markLabel+'（记为现在）'} onClick={()=>setTime(key,new Date().toISOString())}>
     <Check size={16} aria-hidden="true"/>
    </button>}
-   <button type="button" className="deliverable-time-action" aria-label={clearLabel??'清除'+label} title={clearLabel??'清除'+label} onClick={e=>setTime(e,key,null)}>
+   <button type="button" className="deliverable-time-action" aria-label={clearLabel??'清除'+label} title={clearLabel??'清除'+label} onClick={()=>setTime(key,null)}>
     <X size={15} aria-hidden="true"/>
    </button>
   </div>

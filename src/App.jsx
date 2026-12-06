@@ -8,7 +8,7 @@ import CategoryTrend from './CategoryTrend.jsx'
 import EditableSubtitle from './EditableSubtitle.jsx'
 import {PREFERENCES_KEY,loadPreferences,validatePreferences,DEFAULT_SUBTITLE} from './preferences.js'
 import TemporalInput, {withStartTime} from './TemporalInput.jsx'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
 import { Plus, Clock3, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Trash2, Pencil, Download, PiggyBank, Settings, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Columns3 } from 'lucide-react'
 import './App.css'
@@ -48,6 +48,23 @@ const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth()+
 const shiftDate = (day, amount) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate()+amount); return localDate(d) }
 const timeLabel = m => `${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`
 const pretty = n => `${Math.floor(n/60)}小时${n%60 ? `${n%60}分` : ''}`
+
+function OverviewDistribution({data}){
+ const panelId=useId()
+ const [expanded,setExpanded]=useState(false)
+ return <aside className="overview-distribution" aria-label="时间分布">
+  <h3>时间分布</h3>
+  <button type="button" className="overview-distribution-toggle" aria-expanded={expanded} aria-controls={panelId}
+   onClick={()=>setExpanded(value=>!value)}><ChevronDown size={14} aria-hidden="true"/>时间分布</button>
+  <div id={panelId} className="overview-distribution-content">
+   <div className="overview-distribution-chart"><PieChart width={164} height={164}><Pie data={data} dataKey="value" nameKey="name" innerRadius={54} outerRadius={75} paddingAngle={3}>{data.map(x=><Cell key={x.name} fill={x.color}/>)}</Pie><Tooltip contentStyle={{backgroundColor:"rgba(20, 28, 45, .91)",border:"1px solid rgba(150, 165, 195, .32)",borderRadius:10,boxShadow:"0 6px 18px #0004",backdropFilter:"blur(6px)",color:"#e8ecf5"}} labelStyle={{color:"#e8ecf5"}} formatter={v=>pretty(v)}/></PieChart></div>
+   <div className="legend">
+    {data.map(({name,color,value})=><div key={name}><span className="dot" style={{background:color}}/><span>{name}</span><b>{pretty(value)}</b></div>)}
+   </div>
+  </div>
+ </aside>
+}
+
 const initialForm = (date=localDate()) => ({title:'',date,start:'09:30',end:'10:30',category:'',project:UNASSIGNED_PROJECT,deliverableId:'',note:'',coreMinutes:''})
 
 const duration = r => { const {start,end} = absoluteInterval(r); return Math.max(0,end-start) }
@@ -150,7 +167,7 @@ function App(){
   }
   const deliveryProjects=projects.filter(p=>p.id!==UNASSIGNED_PROJECT&&(!deliveryProjectId||p.id===deliveryProjectId)&&
     (!p.archived||p.id===deliveryProjectId||deliverables.some(item=>item.projectId===p.id)))
-  const cloudSnapshot=useMemo(()=>({records,categories,projects,deliverables,goals,todos,rewards,...(preferences.subtitle!==DEFAULT_SUBTITLE||preferences.routine||preferences.checkins||preferences.plans||preferences.calendarEvents?{preferences}:{})}),[records,categories,projects,deliverables,goals,todos,rewards,preferences])
+  const cloudSnapshot=useMemo(()=>({records,categories,projects,deliverables,goals,todos,rewards,...(preferences.subtitle!==DEFAULT_SUBTITLE||preferences.routine||preferences.checkins||preferences.plans||preferences.calendarEvents?.length?{preferences}:{})}),[records,categories,projects,deliverables,goals,todos,rewards,preferences])
   const cloudSync=useCloudSync(cloudSnapshot,next=>{
     writeStorage([[KEY,next.records],[CATEGORY_KEY,next.categories],[PROJECT_KEY,next.projects],[DELIVERABLE_KEY,next.deliverables],[GOAL_KEY,next.goals],[TODO_KEY,next.todos],[REWARD_KEY,next.rewards],[PREFERENCES_KEY,next.preferences||{subtitle:DEFAULT_SUBTITLE}]])
     setRecords(next.records);setCategories(next.categories);setProjects(next.projects);setDeliverables(next.deliverables)
@@ -425,15 +442,25 @@ function App(){
     </div>
    </div>
    <section className="metrics overview-metrics">
-    <div className="metric">
-     <span><Clock3 size={17}/> 已记录时间</span>
-     <strong>{pretty(total)}</strong>
-     <small>当日覆盖率 {Math.round(covered/DAY*100)}%</small>
+    <div className="metric overview-time-metric">
+     <div className="overview-time-stat">
+      <span><Clock3 size={17}/> 已记录时间</span>
+      <strong>{pretty(total)}</strong>
+      <small>当日覆盖率 {Math.round(covered/DAY*100)}%</small>
+     </div>
+     <div className="overview-time-stat">
+      <span><BriefcaseBusiness size={17}/> {coreCategory.name}</span>
+      <strong>{pretty(research)}</strong>
+      <small>占已记录时间 {total?Math.round(research/total*100):0}%</small>
+     </div>
     </div>
-    <div className="metric"><span><BriefcaseBusiness size={17}/> {coreCategory.name}</span><strong>{pretty(research)}</strong><small>占已记录时间 {total?Math.round(research/total*100):0}%</small></div>
     <PomodoroMetric date={date} today={today}/>
     <DailyGoal key={`${date}-${goalRevision}`} date={date} minutes={research+auxiliary} onGoalsChange={setGoals}/>
    </section>
+   <div className="grid overview-support">
+    <Checkins categories={categories} data={preferences.checkins} date={date} today={localDate()} onChange={saveCheckins}/>
+    <TodoList key={date} date={date} items={todos[date]||[]} onChange={saveTodos}/>
+   </div>
    <section className="card overview-activities">
     <div className="card-title"><h2>当日活动</h2><span>{showExamples?'3 条示例':`${daily.length} 段活动`}</span></div>
     <div className="overview-timeline">
@@ -459,13 +486,13 @@ function App(){
       </div>
      </details>}
     </div>
-    {showExamples?<><p className="import-help">示例预览。添加或导入自己的记录后，这些示例会隐藏。</p>{examples.map(example=><div className="record" key={example.title}><div className="record-time">{example.start}–{example.end}</div><div className="record-main"><strong>{example.title}</strong><div>{example.coreMinutes!=null?`${coreCategory.name} 45 分 · ${auxCategory.name} 15 分`:`${example.category} · 30 分`}</div></div></div>)}</>:recordsView}
+    <div className="overview-activity-details">
+     <div className="overview-activity-list">
+      {showExamples?<><p className="import-help">示例预览。添加或导入自己的记录后，这些示例会隐藏。</p>{examples.map(example=><div className="record" key={example.title}><div className="record-time">{example.start}–{example.end}</div><div className="record-main"><strong>{example.title}</strong><div>{example.coreMinutes!=null?`${coreCategory.name} 45 分 · ${auxCategory.name} 15 分`:`${example.category} · 30 分`}</div></div></div>)}</>:recordsView}
+     </div>
+     {categoryData.length>0&&<OverviewDistribution key={date} data={categoryData}/>}
+    </div>
    </section>
-   <div className="grid overview-support">
-    <TodoList key={date} date={date} items={todos[date]||[]} onChange={saveTodos}/>
-    <section className="card"><div className="card-title"><h2>当日时间分布</h2><span>{showExamples?'示例预览':'按分类'}</span></div>{categoryData.length?<><div className="donut"><ResponsiveContainer width="100%" height={230}><PieChart><Pie data={categoryData} dataKey="value" nameKey="name" innerRadius={67} outerRadius={93} paddingAngle={3}>{categoryData.map(x=><Cell key={x.name} fill={x.color}/>)}</Pie><Tooltip contentStyle={{backgroundColor:"rgba(20, 28, 45, .91)",border:"1px solid rgba(150, 165, 195, .32)",borderRadius:10,boxShadow:"0 6px 18px #0004",backdropFilter:"blur(6px)",color:"#e8ecf5"}} labelStyle={{color:"#e8ecf5"}} formatter={v=>pretty(v)}/></PieChart></ResponsiveContainer></div><div className="legend">{categoryData.map(x=><div key={x.name}><span className="dot" style={{background:x.color}}/>{x.name}<b>{pretty(x.value)}</b></div>)}</div></>:<div className="empty">添加记录后自动显示分类图表</div>}</section>
-   </div>
-   <Checkins categories={categories} data={preferences.checkins} date={date} today={localDate()} onChange={saveCheckins}/>
   </>}
   {tab==='planlog'&&<>
    <div className="topline overview-date-toolbar">

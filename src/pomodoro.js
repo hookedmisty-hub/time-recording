@@ -13,7 +13,8 @@ const FOCUS_STREAK_GAP_MS=10*60_000
 
 const duration=phase=>POMODORO_PHASES[phase].minutes*60_000
 const cleanGoal=value=>typeof value==='string'?value.trim().slice(0,POMODORO_GOAL_LIMIT):''
-const freshPhase=(timer,phase)=>({...timer,phase,remainingMs:duration(phase),deadline:null,focusId:null,pendingFocus:null,lastFinished:null,recordResult:null})
+const freshPhase=(timer,phase)=>({...timer,phase,remainingMs:duration(phase),deadline:null,focusId:null,pendingFocus:null,lastFinished:null,
+ recordResult:null,earnedLongBreak:phase==='longBreak'&&timer.earnedLongBreak===true})
 const discardFocus=timer=>({...freshPhase(timer,'focus'),focusStreak:0,goal:'',categoryId:''})
 const expiredFocus=timer=>({...discardFocus(timer),lastFinished:'expired'})
 
@@ -43,7 +44,7 @@ export function pomodoroStreakExpiresAt(timer){
 }
 
 export function pomodoroRoundCount(timer,now){
- if(timer.phase==='longBreak')return Math.min(FOCUS_ROUNDS_FOR_LONG_BREAK,timer.completed)
+ if(timer.earnedLongBreak)return FOCUS_ROUNDS_FOR_LONG_BREAK
  const expiresAt=pomodoroStreakExpiresAt(timer)
  return expiresAt!==null&&now>=expiresAt?0:timer.focusStreak
 }
@@ -80,6 +81,10 @@ export function readPomodoro(value){
    return {...freshPhase(timer,'shortBreak'),lastFinished:timer.lastFinished}
   }
  }
+ // Older timers only offered long breaks earned by completing a round.
+ const earnedLongBreak=timer.phase==='longBreak'&&timer.completed>=FOCUS_ROUNDS_FOR_LONG_BREAK&&
+  (timer.earnedLongBreak===true||(timer.earnedLongBreak===undefined&&timer.focusStreak===0))
+ if(timer.earnedLongBreak!==earnedLongBreak)timer={...timer,earnedLongBreak}
  const pending=timer.pendingFocus
  if(pending!=null&&(timer.phase!=='focus'||timer.deadline!==null||typeof pending.id!=='string'||!pending.id||
   !Number.isSafeInteger(pending.finishedAt)||pending.finishedAt<=0))return discardFocus(timer)
@@ -103,7 +108,7 @@ export function updatePomodoro(timer,action,now){
   const focusStreak=current.focusStreak+1
   const longBreak=focusStreak===FOCUS_ROUNDS_FOR_LONG_BREAK
   const phase=longBreak?'longBreak':'shortBreak'
-  return {...freshPhase(current,phase),completed,focusStreak:longBreak?0:focusStreak,completedFocusId:current.pendingFocus.id,
+  return {...freshPhase(current,phase),completed,focusStreak:longBreak?0:focusStreak,earnedLongBreak:longBreak,completedFocusId:current.pendingFocus.id,
    completedFocusAt:current.pendingFocus.finishedAt,goal:'',categoryId:'',lastFinished:'focus'}
  }
  if(settled!==timer)return current
@@ -124,8 +129,9 @@ export function updatePomodoro(timer,action,now){
    if(current.deadline===null)return current
    return current.phase==='focus'?discardFocus(current):freshPhase(current,current.phase)
   case 'selectPhase':
-   return current.deadline===null&&(action.phase==='focus'||(action.phase==='shortBreak'&&current.phase!=='longBreak'))
-    ?freshPhase(current,action.phase):current
+   if(current.deadline!==null||!Object.hasOwn(POMODORO_PHASES,action.phase)||action.phase===current.phase||
+    (action.phase==='shortBreak'&&current.earnedLongBreak))return current
+   return freshPhase(current,action.phase)
   default:
    return current
  }

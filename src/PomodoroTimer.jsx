@@ -183,7 +183,7 @@ export default function PomodoroTimer({available,categories,recordFocus}){
     : <div className="pomodoro-phases" role="group" aria-label="计时阶段">
      {Object.entries(POMODORO_PHASES).map(([phase,{label}])=>
       <button key={phase} type="button" className="secondary" aria-pressed={timer.phase===phase}
-       disabled={running||phase==='longBreak'||(phase==='shortBreak'&&timer.phase==='longBreak')}
+       disabled={running||(phase==='shortBreak'&&timer.earnedLongBreak)}
        onClick={()=>dispatch({type:'selectPhase',phase})}>{label}</button>)}
     </div>}
    {isFocus&&!pending&&<form className="pomodoro-goal" onSubmit={event=>{

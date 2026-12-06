@@ -13,7 +13,6 @@ export default function DailyGoal({date,minutes,onGoalsChange}){
  const [error,setError]=useState('')
  const target=effectiveGoal(saved)
  const editLabel=editing?'收起目标编辑':saved?'修改目标':'设置目标'
- const editButtonStyle=editing||saved?'icon-btn':'secondary'
 
  function toggleEditing(){
   setText(saved?.text||'')
@@ -65,9 +64,9 @@ export default function DailyGoal({date,minutes,onGoalsChange}){
     <progress aria-label="工作目标完成进度" max={target} value={Math.min(minutes,target)}/>
     {minutes>=target&&<span className="daily-goal-met">已达标</span>}
    </div>
-   <button type="button" className={`${editButtonStyle} daily-goal-edit`} aria-expanded={editing} aria-controls={formId}
+   <button type="button" className="icon-btn daily-goal-edit" aria-expanded={editing} aria-controls={formId}
     aria-label={editLabel} title={editLabel} onClick={toggleEditing}>
-    {editing?<X size={17} aria-hidden="true"/>:saved?<Pencil size={15} aria-hidden="true"/>:editLabel}
+    {editing?<X size={17} aria-hidden="true"/>:<Pencil size={15} aria-hidden="true"/>}
    </button>
   </div>
   {saved?.text&&<p className="daily-goal-note">

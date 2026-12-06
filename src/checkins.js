@@ -1,3 +1,6 @@
+import {calendarWeekday} from './calendar.js'
+import {shiftDay} from './rewards.js'
+
 export const emptyCheckins=()=>({items:[],events:[]})
 export function validateCheckins(value){
  if(!value||!Array.isArray(value.items)||!Array.isArray(value.events))throw new Error('打卡数据无效。')
@@ -17,7 +20,7 @@ export function validateCheckins(value){
  }
  return structuredClone(value)
 }
-export function weekBounds(date){const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);const start=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+6);return {start,end:d.toISOString().slice(0,10)}}
+export function weekBounds(date){const start=shiftDay(date,-calendarWeekday(date));return {start,end:shiftDay(start,6)}}
 export function checkinCount(data,itemId,date,weekly=false){const {start,end}=weekBounds(date);return data.events.filter(e=>e.itemId===itemId&&(weekly?e.date>=start&&e.date<=end:e.date===date)).length}
 export function addCheckin(data,itemId,date,today){const item=data.items.find(x=>x.id===itemId);if(!item||item.archived||date>today)throw new Error('无法为该项目或未来日期打卡。');if(item.mode==='once'&&checkinCount(data,itemId,date))return data;return validateCheckins({...data,events:[...data.events,{id:crypto.randomUUID(),itemId,date,createdAt:new Date().toISOString()}]})}
 export function undoCheckin(data,itemId,date){const event=data.events.filter(e=>e.itemId===itemId&&e.date===date).at(-1);return event?{...data,events:data.events.filter(e=>e.id!==event.id)}:data}
@@ -37,7 +40,8 @@ export function setCheckinCount(data,itemId,date,count,today){
 }
 
 export function checkinLimit(rule){return rule.mode==='once'?1:(rule.dailyLimit??rule.target)}
-export function checkinRule(item,date){const week=weekBounds(date).start;return item.rules?.filter(r=>r.from<=week).at(-1)||item}
+// Historical rules may start on Mondays. Keep each rule's original effective date.
+export function checkinRule(item,date){return item.rules?.filter(r=>r.from<=date).at(-1)||item}
 function checkinRuleValid(rule){
  if(!['once','multiple'].includes(rule.mode)||!Number.isInteger(rule.target)||rule.target<1||rule.target>10000||(rule.dailyLimit!=null&&(!Number.isInteger(rule.dailyLimit)||rule.dailyLimit<1||rule.dailyLimit>10000)))throw new Error('打卡目标设置无效。')
  if(rule.target>checkinLimit(rule)*7)throw new Error(`按每日上限，每周最多可完成 ${checkinLimit(rule)*7} 次，请调整每周目标或每日上限。`)

@@ -1,3 +1,5 @@
+import {calendarWeekday} from './calendar.js'
+
 export const EVENT_PRESETS=[
  {key:'deadline',label:'DDL',color:'#fb7185'},
  {key:'work',label:'工作事件',color:'#34d399'},
@@ -26,11 +28,11 @@ export function validateCalendarEvents(items){
  return structuredClone(items)
 }
 export function calendarMonth(date){
- const first=date.slice(0,7)+'-01',d=new Date(first+'T12:00:00'),offset=(d.getDay()+6)%7
+ const first=date.slice(0,7)+'-01',d=new Date(first+'T12:00:00'),offset=calendarWeekday(first)
  const count=new Date(d.getFullYear(),d.getMonth()+1,0).getDate()
  return Array.from({length:Math.ceil((offset+count)/7)*7},(_,i)=>calendarShift(first,i-offset))
 }
-export function calendarWeek(date){const offset=(new Date(date+'T12:00:00').getDay()+6)%7;return Array.from({length:7},(_,i)=>calendarShift(date,i-offset))}
+export function calendarWeek(date){const offset=calendarWeekday(date);return Array.from({length:7},(_,i)=>calendarShift(date,i-offset))}
 export function deliverableEvents(items){return items.filter(d=>d.dueAt).map(d=>{const at=new Date(d.dueAt);return {id:'delivery:'+d.id,deliverable:d,kind:'deadline',title:d.name,date:calendarDate(at),start:calendarClock(at.getHours()*60+at.getMinutes()),allDay:false,eventKey:'deadline',color:'#fb7185'}})}
 export function recordCalendarSegment(r,date){
  const start=calendarMinutes(r.start),end=calendarMinutes(r.end),overnight=end<start
