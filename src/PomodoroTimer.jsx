@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {createLucideIcon,X} from 'lucide-react'
-import {summarizePomodoros,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining} from './pomodoro.js'
+import {summarizePomodoros,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt} from './pomodoro.js'
 import {duePomodoroCue,POMODORO_SOUND_GRACE_MS} from './pomodoroAudio.js'
 import {createPomodoroStore,POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
 import {isUncategorized} from './categories.js'
@@ -62,7 +62,6 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  const abandonDialog=useRef(null)
  const abandonRun=useRef(null)
  const audio=useRef(null)
- const total=useSyncExternalStore(subscribeHistory,getHistory)?.total??null
  const running=timer.deadline!==null
  const pending=timer.pendingFocus
  const confirmDeadline=pending?pending.finishedAt+POMODORO_CONFIRM_MS:null
@@ -73,6 +72,7 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  const remaining=Math.min(totalMs,pomodoroRemaining(timer,now))
  const clock=countdownLabel(remaining)
  const confirmClock=pending?countdownLabel(Math.max(0,confirmDeadline-now)):null
+ const streakExpiry=pomodoroStreakExpiresAt(timer)
 
  const enableAudio=useCallback(()=>{
   try{
@@ -90,6 +90,18 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  },[])
 
  useEffect(()=>{void pomodoroStore.transact().catch(()=>{})},[])
+
+ useEffect(()=>{
+  if(streakExpiry===null)return
+  const refresh=()=>setNow(Date.now())
+  refresh()
+  const timeout=window.setTimeout(refresh,Math.max(0,streakExpiry-Date.now()))
+  document.addEventListener('visibilitychange',refresh)
+  return ()=>{
+   window.clearTimeout(timeout)
+   document.removeEventListener('visibilitychange',refresh)
+  }
+ },[streakExpiry])
 
  useEffect(()=>{
   if(nextDeadline!==null&&!audioContext)window.addEventListener('click',enableAudio,{once:true})
@@ -171,7 +183,8 @@ export default function PomodoroTimer({available,categories,recordFocus}){
     : <div className="pomodoro-phases" role="group" aria-label="计时阶段">
      {Object.entries(POMODORO_PHASES).map(([phase,{label}])=>
       <button key={phase} type="button" className="secondary" aria-pressed={timer.phase===phase}
-       disabled={running||phase==='longBreak'} onClick={()=>dispatch({type:'selectPhase',phase})}>{label}</button>)}
+       disabled={running||phase==='longBreak'||(phase==='shortBreak'&&timer.phase==='longBreak')}
+       onClick={()=>dispatch({type:'selectPhase',phase})}>{label}</button>)}
     </div>}
    {isFocus&&!pending&&<form className="pomodoro-goal" onSubmit={event=>{
     event.preventDefault()
@@ -198,8 +211,7 @@ export default function PomodoroTimer({available,categories,recordFocus}){
     aria-label={pending?'确认剩余时间':'剩余时间'}>{pending?confirmClock:clock}</output>
    {!pending&&<progress className="pomodoro-progress" aria-label="当前阶段进度" max={totalMs} value={totalMs-remaining}/>}
    <p className="pomodoro-summary">
-    <span>本次 {timer.completed} 轮专注</span>
-    <strong aria-live="polite">{total===null?'累计番茄暂不可用':`累计 ${total} 个番茄`}</strong>
+    <strong aria-live="polite">本轮专注累计 {pomodoroRoundCount(timer,now)} 个番茄</strong>
    </p>
    <div className="actions">
     {(running||pending)&&<button type="button" className="secondary" onClick={()=>{abandonRun.current=runId;abandonDialog.current.showModal()}}>放弃</button>}

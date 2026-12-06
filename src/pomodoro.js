@@ -35,11 +35,22 @@ function settlePhase(timer,now){
  }}
 }
 
-function expireFocusStreak(timer,now){
+export function pomodoroStreakExpiresAt(timer){
  const focusInProgress=timer.phase==='focus'&&(timer.deadline!==null||timer.pendingFocus)
- return timer.focusStreak>0&&!focusInProgress&&now>=timer.completedFocusAt+FOCUS_STREAK_GAP_MS
-  ?{...timer,focusStreak:0}
-  :timer
+ return timer.focusStreak>0&&!focusInProgress&&Number.isFinite(timer.completedFocusAt)
+  ?timer.completedFocusAt+FOCUS_STREAK_GAP_MS
+  :null
+}
+
+export function pomodoroRoundCount(timer,now){
+ if(timer.phase==='longBreak')return Math.min(FOCUS_ROUNDS_FOR_LONG_BREAK,timer.completed)
+ const expiresAt=pomodoroStreakExpiresAt(timer)
+ return expiresAt!==null&&now>=expiresAt?0:timer.focusStreak
+}
+
+function expireFocusStreak(timer,now){
+ const expiresAt=pomodoroStreakExpiresAt(timer)
+ return expiresAt!==null&&now>=expiresAt?{...timer,focusStreak:0}:timer
 }
 
 export function settlePomodoro(timer,now){
@@ -113,7 +124,7 @@ export function updatePomodoro(timer,action,now){
    if(current.deadline===null)return current
    return current.phase==='focus'?discardFocus(current):freshPhase(current,current.phase)
   case 'selectPhase':
-   return current.deadline===null&&(action.phase==='focus'||action.phase==='shortBreak')
+   return current.deadline===null&&(action.phase==='focus'||(action.phase==='shortBreak'&&current.phase!=='longBreak'))
     ?freshPhase(current,action.phase):current
   default:
    return current
