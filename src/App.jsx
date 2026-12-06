@@ -514,7 +514,7 @@ function App(){
       {!deliveryProjects.length&&<section className="card"><p>先创建一个项目，再添加交付项。</p><button className="secondary" onClick={()=>setShowProjects(true)}>打开项目管理</button></section>}
     </div>
   </>}
-  {tab==='rewards'&&<Rewards records={records} categories={categories} goals={goals} state={rewards} onSave={saveRewards} today={localDate()} onBackup={exportJSON}/>}
+  {tab==='rewards'&&<Rewards records={records} categories={categories} goals={goals} state={rewards} onSave={saveRewards} today={localDate()}/>}
   {tab==='history'&&<HistoryCalendar onViewChange={setHistoryView} date={date} onDateChange={setDate} events={preferences.calendarEvents} onEventsChange={saveCalendarEvents} plans={preferences.plans} records={records} categories={categories} projects={projects} deliverables={deliverables} onOpenDeliverable={d=>openDeliverables(d.projectId)} onDeliverableChange={saveDeliverable} onPlansChange={savePlans}><section className="card"><div className="card-title history-list-title"><h2>{date} · 活动清单</h2><div className="backup-actions"><button className="secondary" onClick={()=>{setShowImport(true);setImportData(null);setRestoreSettings(false);setImportChoices({});setImportError('');setImportMessage('')}}>导入 JSON</button><button className="secondary" onClick={exportJSON}><Download size={16}/> 导出全部 JSON</button></div></div>{recordsView}<div className="actions"><button type="button" className="guide-link clear-records-link" disabled={!records.length} onClick={clearAllRecords}>清除所有记录</button></div></section></HistoryCalendar>}
   {importMessage&&<p className="import-message" role="status">{importMessage}</p>}
   <footer>Time Recording · Local-first · 本地保存，可启用加密云同步</footer></main>
