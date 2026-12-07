@@ -7,7 +7,8 @@ export const POMODORO_SOUND_GRACE_MS=15_000
 const COUNTDOWN=[{pitch:698.46,offset:0,length:0.1}]
 const FOCUS_START=[{pitch:1046.5,offset:0,length:0.28}]
 const CONFIRM_WARNING=[{pitch:587.33,offset:0,length:0.36}]
-const WARNING=[0,0.27,0.54].map(offset=>({pitch:880,offset,length:0.22}))
+export const POMODORO_WARNING_BEATS_MS=[0,270,540]
+const WARNING=POMODORO_WARNING_BEATS_MS.map(beat=>({pitch:880,offset:beat/1000,length:0.22}))
 const FOCUS_END=[
  {pitch:523.25,offset:0,length:0.2},
  {pitch:659.25,offset:0.14,length:0.24},

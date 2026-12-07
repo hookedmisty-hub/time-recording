@@ -446,6 +446,14 @@ form label.midnight-option{display:flex;align-items:center;gap:8px}form .midnigh
 .pomodoro-focus-clock{font-size:clamp(56px,15vw,180px);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pomodoro-focus-exit{position:absolute;inset-block-start:calc(16px + env(safe-area-inset-top,0px));inset-inline-end:calc(16px + env(safe-area-inset-right,0px));display:grid;place-items:center;width:40px;height:40px;border-radius:8px}
 .pomodoro-focus-exit:is(:hover,:focus-visible){background:#202b3e}
+.pomodoro-focus-warning,.pomodoro-screen-warning{inset:0;background:#982333;opacity:0;pointer-events:none}
+.pomodoro-focus-warning{position:absolute}
+.pomodoro-screen-warning{position:fixed;inset:0 auto auto 0;width:100vw;height:100dvh;z-index:100}
+.app:has(.pomodoro-dialog[open]) .pomodoro-page-warning{visibility:hidden}
+.pomodoro-focus-display>:not(.pomodoro-focus-warning){z-index:1}
+@media(prefers-reduced-motion:reduce){
+ .pomodoro-focus-warning.is-warning,.pomodoro-screen-warning.is-warning{opacity:.25}
+}
 @media(max-width:650px){.header-controls{gap:10px}.header-account{font-size:12px}}
 
 .sidebar-account{margin-top:auto;padding:28px 15px 8px;color:#b9acd9;font-size:12px;line-height:1.6;overflow-wrap:anywhere}

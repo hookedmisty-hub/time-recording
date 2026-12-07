@@ -118,6 +118,8 @@ export function createPomodoroStore({local=availableStorage('localStorage'),sess
    const cue=audioContext?.state==='running'?duePomodoroCue(run,now,confirmDeadline):null
    if(cue==='countdown')run={...run,lastCountdownAt:now}
    else if(cue==='confirmWarning')run={...run,lastConfirmWarningAt:now}
+   else if(cue==='warningPlayed')run={...run,warningPlayed:true,warningPlayedAt:now}
+   else if(cue==='finishPlayed')run={...run,finishPlayed:true,finishPlayedAt:now}
    else if(cue)run={...run,[cue]:true}
    // Persist the round first so a later tab can repair a history write interrupted by tab closure.
    if(timer.completedFocusId!==current.timer.completedFocusId)saveHistory(current.timer)

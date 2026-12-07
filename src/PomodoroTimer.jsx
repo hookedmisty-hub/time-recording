@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {createLucideIcon,Maximize,Minimize,X} from 'lucide-react'
 import {readPomodoroHistory,summarizePomodoroHistory,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt} from './pomodoro.js'
-import {duePomodoroCue,POMODORO_SOUND_GRACE_MS} from './pomodoroAudio.js'
+import {duePomodoroCue,POMODORO_SOUND_GRACE_MS,POMODORO_WARNING_BEATS_MS} from './pomodoroAudio.js'
 import {createPomodoroStore,POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
 import {isUncategorized} from './categories.js'
 
@@ -10,6 +10,9 @@ const Tomato=createLucideIcon('Tomato',[
  ['path',{d:'m8 7 4 1 4-1m-7 3.5L12 8l3 2.5M12 8c0-2 .9-3.6 2.5-4.5',key:'stem'}],
 ])
 
+const PULSE_DURATION_MS=220
+const REST_END_DISPLAY_MS=330
+const SINGLE_BEAT=[0]
 const pomodoroStore=createPomodoroStore()
 let cachedHistory
 
@@ -68,14 +71,22 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  const wantsFullscreen=useRef(false)
  const focusModeEntry=useRef(null)
  const focusModeExit=useRef(null)
+ const focusWarning=useRef(null)
+ const dialogWarning=useRef(null)
+ const pageWarning=useRef(null)
  const dialog=useRef(null)
  const abandonDialog=useRef(null)
  const abandonRun=useRef(null)
  const audio=useRef(null)
  const running=timer.deadline!==null
  const pending=timer.pendingFocus
- const activeFocus=running&&timer.phase==='focus'
- const showFocusMode=focusMode&&activeFocus
+ const restRun=run&&(run.phase==='shortBreak'||run.phase==='longBreak')?run:null
+ const restEnding=!running&&restRun&&timer.lastFinished===restRun.phase
+ const showFocusMode=focusMode&&(running||restEnding)
+ const fullscreenFocus=showFocusMode&&running&&timer.phase==='focus'
+ const confirmWarningAt=pending&&run?.id===pending.id?run.lastConfirmWarningAt:undefined
+ const warningPlayedAt=fullscreenFocus?run?.warningPlayedAt:
+  confirmWarningAt??(restRun?.finishPlayedAt??restRun?.lastCountdownAt)
  const confirmDeadline=pending?pending.finishedAt+POMODORO_CONFIRM_MS:null
  const nextDeadline=timer.deadline??confirmDeadline
  const pendingId=pending?.id
@@ -83,6 +94,9 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  const totalMs=POMODORO_PHASES[timer.phase].minutes*60_000
  const remaining=Math.min(totalMs,pomodoroRemaining(timer,now))
  const clock=countdownLabel(remaining)
+ const steadyWarning=Number.isFinite(confirmWarningAt)||
+  (running&&restRun&&remaining<=4000)||
+  (fullscreenFocus&&Number.isFinite(run?.warningPlayedAt))
  const confirmClock=pending?countdownLabel(Math.max(0,confirmDeadline-now)):null
  const streakExpiry=pomodoroStreakExpiresAt(timer)
 
@@ -114,13 +128,35 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  },[exitFocusMode])
 
  useEffect(()=>{
-  if(focusMode&&!activeFocus)exitFocusMode()
- },[activeFocus,focusMode,exitFocusMode])
+  if(focusMode&&!showFocusMode)exitFocusMode()
+ },[showFocusMode,focusMode,exitFocusMode])
 
  useEffect(()=>{
   if(showFocusMode)focusModeExit.current?.focus()
   else if(wantsFullscreen.current===false&&dialog.current?.open)focusModeEntry.current?.focus()
  },[showFocusMode])
+
+ const restEndAt=restEnding?(restRun.finishPlayedAt??restRun.deadline):null
+ useEffect(()=>{
+  if(!showFocusMode||restEndAt===null)return
+  const timeout=window.setTimeout(exitFocusMode,Math.max(0,restEndAt+REST_END_DISPLAY_MS-Date.now()))
+  return ()=>window.clearTimeout(timeout)
+ },[showFocusMode,restEndAt,exitFocusMode])
+
+ useEffect(()=>{
+  if(!Number.isFinite(warningPlayedAt)||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  const overlays=showFocusMode?[focusWarning.current]:[dialogWarning.current,pageWarning.current]
+  const beats=fullscreenFocus?POMODORO_WARNING_BEATS_MS:SINGLE_BEAT
+  const elapsed=Math.max(0,Date.now()-warningPlayedAt)
+  const flashes=overlays.flatMap(overlay=>!overlay?.animate?[]:
+   beats.filter(delay=>elapsed<delay+PULSE_DURATION_MS).map(delay=>{
+    const flash=overlay.animate([{opacity:showFocusMode ? .62 : .34},{opacity:0}],
+     {delay,duration:PULSE_DURATION_MS,easing:'ease-out'})
+    flash.currentTime=elapsed
+    return flash
+   }))
+  return ()=>flashes.forEach(flash=>flash.cancel())
+ },[showFocusMode,fullscreenFocus,warningPlayedAt])
 
  const enableAudio=useCallback(()=>{
   try{
@@ -211,6 +247,7 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  const goalChanged=goal.trim()!==timer.goal||(!running&&categoryId!==timer.categoryId)
 
  return <>
+  <div ref={pageWarning} className={`pomodoro-screen-warning pomodoro-page-warning${steadyWarning?' is-warning':''}`} aria-hidden="true"/>
   {(available||running||pending||status)&&
    <button type="button" className="secondary pomodoro-trigger" aria-label={pending?'番茄钟，待确认':'番茄钟'} aria-haspopup="dialog"
     onClick={()=>{enableAudio();dialog.current.showModal()}}>
@@ -223,11 +260,14 @@ export default function PomodoroTimer({available,categories,recordFocus}){
    aria-labelledby={showFocusMode?undefined:'pomodoro-title'} aria-label={showFocusMode?'专注模式':undefined}
    onClose={exitFocusMode} onCancel={event=>{if(showFocusMode){event.preventDefault();exitFocusMode()}}}>
    {showFocusMode?<div className="pomodoro-focus-display">
+    <div ref={focusWarning} className={`pomodoro-focus-warning${steadyWarning?' is-warning':''}`} aria-hidden="true"/>
     <button ref={focusModeExit} type="button" className="icon-btn pomodoro-focus-exit" aria-label="退出专注模式"
      title="退出专注模式" onClick={exitFocusMode}><Minimize size={18} aria-hidden="true"/></button>
-    {goal.trim()&&<p className="pomodoro-focus-display-goal">{goal.trim()}</p>}
-    <output className="pomodoro-focus-clock" role="timer" aria-live="off" aria-label="剩余时间">{clock}</output>
+    {fullscreenFocus?(goal.trim()&&<p className="pomodoro-focus-display-goal">{goal.trim()}</p>):
+     <p className="pomodoro-focus-display-goal">{POMODORO_PHASES[restRun?.phase??timer.phase].label}</p>}
+    <output className="pomodoro-focus-clock" role="timer" aria-live="off" aria-label="剩余时间">{restEnding?'00:00':clock}</output>
    </div>:<>
+   <div ref={dialogWarning} className={`pomodoro-screen-warning${steadyWarning?' is-warning':''}`} aria-hidden="true"/>
    <div className="modal-header">
     <h2 id="pomodoro-title">番茄钟</h2>
     <button type="button" className="close" aria-label="关闭番茄钟" onClick={()=>dialog.current.close()}>
@@ -271,7 +311,7 @@ export default function PomodoroTimer({available,categories,recordFocus}){
    </p>
    <div className="actions">
     {(running||pending)&&<button type="button" className="secondary" onClick={()=>{abandonRun.current=runId;abandonDialog.current.showModal()}}>放弃</button>}
-    {activeFocus&&<button ref={focusModeEntry} type="button" className="secondary pomodoro-focus-entry" onClick={enterFocusMode}>
+    {running&&<button ref={focusModeEntry} type="button" className="secondary pomodoro-focus-entry" onClick={enterFocusMode}>
      <Maximize size={15} aria-hidden="true"/>进入专注模式
     </button>}
     {pending&&<button type="button" className="primary" onClick={()=>dispatch({type:'confirm'})}>确认完成</button>}
