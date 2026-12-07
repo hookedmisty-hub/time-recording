@@ -17,7 +17,7 @@ const REST_END=[{pitch:554.37,offset:0,length:0.3}]
 const REST_MINUTE_CUES=['restMinute1','restMinute2','restMinute3','restMinute4']
 const CUES={countdown:COUNTDOWN,focusStartPlayed:FOCUS_START,confirmWarning:CONFIRM_WARNING,warningPlayed:WARNING,
  ...Object.fromEntries(REST_MINUTE_CUES.map((cue,index)=>[cue,
-  Array.from({length:index+1},(_,beat)=>({pitch:783.99,offset:beat*0.22,length:0.11}))]))}
+  Array.from({length:index+1},(_,beat)=>({pitch:783.99,offset:beat,length:0.11}))]))}
 
 export function duePomodoroCue(run,now,confirmDeadline=null){
  if(!run)return null
