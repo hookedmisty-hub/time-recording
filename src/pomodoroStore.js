@@ -65,7 +65,7 @@ export function createPomodoroStore({local=availableStorage('localStorage'),sess
  }
 
  function saveHistory(timer){
-  if(!timer.completedFocusId&&!timer.legacyCompleted)return
+  if(!timer.completedFocusId&&!timer.legacyCompleted&&!timer.lastFocusAttempt)return
   let changed=false
   const failed=historyFailed
   try{changed=savePomodoroHistory(local,timer);historyFailed=false}
@@ -122,7 +122,7 @@ export function createPomodoroStore({local=availableStorage('localStorage'),sess
    else if(cue==='finishPlayed')run={...run,finishPlayed:true,finishPlayedAt:now}
    else if(cue)run={...run,[cue]:true}
    // Persist the round first so a later tab can repair a history write interrupted by tab closure.
-   if(timer.completedFocusId!==current.timer.completedFocusId)saveHistory(current.timer)
+   if(timer.completedFocusId!==current.timer.completedFocusId||timer.lastFocusAttempt!==current.timer.lastFocusAttempt)saveHistory(current.timer)
    if(timer!==current.timer||run!==current.run){
     write({timer,run,revision:current.revision+Number(timer!==current.timer)})
    }

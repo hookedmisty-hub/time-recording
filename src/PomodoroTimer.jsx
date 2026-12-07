@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {createLucideIcon,Maximize,Minimize,X} from 'lucide-react'
-import {readPomodoroHistory,summarizePomodoroHistory,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt} from './pomodoro.js'
+import {readPomodoroHistory,summarizePomodoroHistory,listPomodoroAttempts,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt} from './pomodoro.js'
 import {duePomodoroCue,POMODORO_SOUND_GRACE_MS,POMODORO_WARNING_BEATS_MS} from './pomodoroAudio.js'
 import {createPomodoroStore,POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
 import {isUncategorized} from './categories.js'
@@ -52,13 +52,47 @@ export function usePomodoroHistory(){
  return useSyncExternalStore(subscribeHistory,getHistory)
 }
 
+const attemptLabels={confirmed:'已确认',pending:'待确认',unconfirmed:'未确认',abandoned:'已放弃'}
+
 export function PomodoroMetric({date,today,history}){
+ const dialog=useRef(null)
+ const [open,setOpen]=useState(false)
+ const {timer}=useSyncExternalStore(pomodoroStore.subscribe,pomodoroStore.getSnapshot)
  const count=history?.byDate[date]??0
- return <div className="metric pomodoro-metric">
-  <span><Tomato size={17} aria-hidden="true"/>{date===today?'今日番茄':'当日番茄'}</span>
-  <strong aria-live="polite">{!history?'—':<><span className="pomodoro-metric-count">{count}</span> 个</>}</strong>
-  <small>{history?<>总共累计 <b className="pomodoro-metric-count">{history.total}</b> 个</>:'累计暂不可用'}</small>
- </div>
+ const attempts=open?listPomodoroAttempts(history?.archive,date,timer.pendingFocus):[]
+ const withoutTime=Math.max(0,count-attempts.filter(attempt=>attempt.status==='confirmed').length)
+
+ return <>
+  <button type="button" className="metric pomodoro-metric" aria-haspopup="dialog"
+   onClick={()=>{dialog.current.showModal();setOpen(true)}}>
+   <span><Tomato size={17} aria-hidden="true"/>{date===today?'今日番茄':'当日番茄'}</span>
+   <strong aria-live="polite">{!history?'—':<><span className="pomodoro-metric-count">{count}</span> 个</>}</strong>
+   <small>{history?<>总共累计 <b className="pomodoro-metric-count">{history.total}</b> 个</>:'累计暂不可用'}</small>
+  </button>
+  <dialog ref={dialog} className="modal pomodoro-dialog pomodoro-history-dialog" aria-labelledby="pomodoro-history-title"
+   onClose={()=>setOpen(false)}>
+   <div className="modal-header">
+    <h2 id="pomodoro-history-title">番茄明细</h2>
+    <button type="button" className="close" aria-label="关闭番茄明细" onClick={()=>dialog.current.close()}><X size={18} aria-hidden="true"/></button>
+   </div>
+   <p className="pomodoro-history-date"><time>{date}</time></p>
+   {!history?<p className="pomodoro-history-empty">番茄明细暂不可用。</p>:<>
+    {attempts.length>0&&<ul className="pomodoro-history-list">
+     {attempts.map(attempt=><li key={attempt.id}>
+      <div className="pomodoro-history-range">
+       {attempt.start?<time dateTime={`${attempt.start.date}T${attempt.start.time}`}>
+        {attempt.start.date!==date?`${attempt.start.date.slice(5)} `:''}{attempt.start.time}
+       </time>:<span aria-label="开始时间未保存">—</span>}
+       {' – '}<time dateTime={`${date}T${attempt.time}`}>{attempt.time}</time>
+      </div>
+      <span className={`pomodoro-history-status is-${attempt.status}`}>{attempt.status==='confirmed'?<span role="img" aria-label={attemptLabels.confirmed}>🍅</span>:attemptLabels[attempt.status]}</span>
+     </li>)}
+    </ul>}
+    {withoutTime>0&&<p className="pomodoro-history-empty">另有 {withoutTime} 个已确认番茄没有保存具体时间。</p>}
+    {attempts.length===0&&withoutTime===0&&<p className="pomodoro-history-empty">这一天暂无番茄明细。</p>}
+   </>}
+  </dialog>
+ </>
 }
 
 export default function PomodoroTimer({available,categories,recordFocus}){

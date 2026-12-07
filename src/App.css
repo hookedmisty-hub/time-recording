@@ -28,6 +28,16 @@ form label.midnight-option{display:flex;align-items:center;gap:8px}form .midnigh
 .overview-metrics .metric strong{font-size:24px;letter-spacing:0;margin:5px 0 0}
 .overview-metrics .metric small{display:block;margin-top:4px}
 .pomodoro-metric-count,.calendar-pomodoro-count{color:#ff7868}
+button.pomodoro-metric{min-width:0;color:inherit;text-align:start}
+button.pomodoro-metric:is(:hover,:focus-visible){border-color:#7664a8}
+.pomodoro-history-date,.pomodoro-history-empty{margin:0;color:#a9b6cc;font-size:13px}
+.pomodoro-history-empty{margin-top:14px}
+.pomodoro-history-list{padding:0;margin:12px 0 0;list-style:none}
+.pomodoro-history-list>li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid #27334a}
+.pomodoro-history-range{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.pomodoro-history-status{flex-shrink:0;color:#b7c4d9;font-size:12px}
+.pomodoro-history-list .is-confirmed{color:#86d9b5}
+.pomodoro-history-list .is-abandoned{color:#ff7868}
 .calendar-pomodoro-toggle{display:inline-flex;align-items:center;gap:5px;margin-inline-end:5px;font-size:12px;color:#a9b6cc;white-space:nowrap}
 .calendar-pomodoro-toggle>input{margin:0;accent-color:#ff7868}
 .calendar-month-day-tools{display:flex;align-items:center;gap:3px}
