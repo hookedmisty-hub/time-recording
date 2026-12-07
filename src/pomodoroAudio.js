@@ -14,7 +14,10 @@ const FOCUS_END=[
  {pitch:783.99,offset:0.28,length:0.32},
 ]
 const REST_END=[{pitch:554.37,offset:0,length:0.3}]
-const CUES={countdown:COUNTDOWN,focusStartPlayed:FOCUS_START,confirmWarning:CONFIRM_WARNING,warningPlayed:WARNING}
+const REST_MINUTE_CUES=['restMinute1','restMinute2','restMinute3','restMinute4']
+const CUES={countdown:COUNTDOWN,focusStartPlayed:FOCUS_START,confirmWarning:CONFIRM_WARNING,warningPlayed:WARNING,
+ ...Object.fromEntries(REST_MINUTE_CUES.map((cue,index)=>[cue,
+  Array.from({length:index+1},(_,beat)=>({pitch:783.99,offset:beat*0.22,length:0.11}))]))}
 
 export function duePomodoroCue(run,now,confirmDeadline=null){
  if(!run)return null
@@ -35,7 +38,17 @@ export function duePomodoroCue(run,now,confirmDeadline=null){
  if(run.phase==='focus'&&!run.focusStartPlayed&&elapsed>=COUNTDOWN_MS&&elapsed<COUNTDOWN_MS+COUNTDOWN_BEAT_MS){
   return 'focusStartPlayed'
  }
- return run.phase==='focus'&&!run.warningPlayed&&remaining<=WARNING_MS?'warningPlayed':null
+ if(run.phase==='focus')return !run.warningPlayed&&remaining<=WARNING_MS?'warningPlayed':null
+ if(run.phase==='shortBreak'||run.phase==='longBreak'){
+  const elapsed=5*WARNING_MS-remaining
+  const minute=Math.floor(elapsed/WARNING_MS)
+  // Only play the current minute's chime. A resumed tab skips older ones.
+  if(minute>=1&&minute<=4&&elapsed%WARNING_MS<COUNTDOWN_BEAT_MS){
+   const cue=REST_MINUTE_CUES[minute-1]
+   if(!run[cue])return cue
+  }
+ }
+ return null
 }
 
 export function playPomodoroCue(context,phase,cue){
