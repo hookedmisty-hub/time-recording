@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {createLucideIcon,X} from 'lucide-react'
-import {summarizePomodoros,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt} from './pomodoro.js'
+import {readPomodoroHistory,summarizePomodoroHistory,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt} from './pomodoro.js'
 import {duePomodoroCue,POMODORO_SOUND_GRACE_MS} from './pomodoroAudio.js'
 import {createPomodoroStore,POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
 import {isUncategorized} from './categories.js'
@@ -16,7 +16,10 @@ let cachedHistory
 function getHistory(){
  if(pomodoroStore.historyFailed())return null
  if(cachedHistory===undefined){
-  try{cachedHistory=summarizePomodoros(localStorage)}
+  try{
+   const archive=readPomodoroHistory(localStorage)
+   cachedHistory={...summarizePomodoroHistory(archive),archive}
+  }
   catch{cachedHistory=null}
  }
  return cachedHistory
@@ -42,13 +45,16 @@ function countdownLabel(milliseconds){
  return `${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`
 }
 
-export function PomodoroMetric({date,today}){
- const history=useSyncExternalStore(subscribeHistory,getHistory)
+export function usePomodoroHistory(){
+ return useSyncExternalStore(subscribeHistory,getHistory)
+}
+
+export function PomodoroMetric({date,today,history}){
  const count=history?.byDate[date]??0
  return <div className="metric pomodoro-metric">
   <span><Tomato size={17} aria-hidden="true"/>{date===today?'今日番茄':'当日番茄'}</span>
   <strong aria-live="polite">{!history?'—':<><span className="pomodoro-metric-count">{count}</span> 个</>}</strong>
-  <small>{history?`总共累计 ${history.total} 个`:'累计暂不可用'}</small>
+  <small>{history?<>总共累计 <b className="pomodoro-metric-count">{history.total}</b> 个</>:'累计暂不可用'}</small>
  </div>
 }
 

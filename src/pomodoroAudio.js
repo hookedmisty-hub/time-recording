@@ -1,7 +1,7 @@
 const WARNING_MS=60_000
 const CONFIRM_WARNING_REPEAT_MS=3_000
-const COUNTDOWN_MS=5_000
 const COUNTDOWN_BEAT_MS=1_000
+const COUNTDOWN_MS=4*COUNTDOWN_BEAT_MS
 export const POMODORO_SOUND_GRACE_MS=15_000
 
 const COUNTDOWN=[{pitch:698.46,offset:0,length:0.1}]
@@ -13,10 +13,7 @@ const FOCUS_END=[
  {pitch:659.25,offset:0.14,length:0.24},
  {pitch:783.99,offset:0.28,length:0.32},
 ]
-const REST_END=[
- {pitch:739.99,offset:0,length:0.18},
- {pitch:554.37,offset:0.24,length:0.3},
-]
+const REST_END=[{pitch:554.37,offset:0,length:0.3}]
 const CUES={countdown:COUNTDOWN,focusStartPlayed:FOCUS_START,confirmWarning:CONFIRM_WARNING,warningPlayed:WARNING}
 
 export function duePomodoroCue(run,now,confirmDeadline=null){

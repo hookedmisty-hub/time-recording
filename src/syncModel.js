@@ -1,6 +1,8 @@
 import {canonical} from './cloudMigration.js'
 import {parseBundle} from './backupBundle.js'
 import {clearDeliverableLinks} from './deliverables.js'
+import {mergePomodoroHistory} from './pomodoro.js'
+import {DEFAULT_SUBTITLE} from './preferences.js'
 
 export const same = (a,b) => canonical(a) === canonical(b)
 export const clone = value => structuredClone(value)
@@ -35,8 +37,23 @@ export function journalEntities(s) {
   return out
 }
 
+function mergeEntities(journal,hasHistory){
+  const entities=journalEntities(journal)
+  if(hasHistory&&journal.preferences){
+    const {pomodoroHistory:_history,...settings}=journal.preferences
+    if(Object.keys(settings).length===1&&settings.subtitle===DEFAULT_SUBTITLE)entities.delete('preferences')
+    else entities.set('preferences',settings)
+  }
+  return entities
+}
+
 export function mergeJournal(base,local,remote,choices={}) {
-  const b=base?journalEntities(base):new Map(), l=journalEntities(local), r=journalEntities(remote)
+  const before=base?.preferences?.pomodoroHistory,localHistory=local.preferences?.pomodoroHistory,
+    remoteHistory=remote.preferences?.pomodoroHistory
+  const hasHistory=Boolean(before||localHistory||remoteHistory)
+  const b=base?mergeEntities(base,hasHistory):new Map(),l=mergeEntities(local,hasHistory),r=mergeEntities(remote,hasHistory)
+  const history=base&&same(localHistory,before)?remoteHistory:
+    base&&same(remoteHistory,before)?localHistory:mergePomodoroHistory(localHistory,remoteHistory)
   const result=new Map(),conflicts=[]
   for(const id of new Set([...b.keys(),...l.keys(),...r.keys()])) {
     const bv=b.get(id),lv=l.get(id),rv=r.get(id)
@@ -58,6 +75,7 @@ export function mergeJournal(base,local,remote,choices={}) {
     if(slash<0)journal[id]=clone(item)
     else {const field=id.slice(0,slash),key=id.slice(slash+1);if(Array.isArray(journal[field]))journal[field].push(clone(item));else journal[field][key]=clone(item)}
   }
+  if(history)journal.preferences={subtitle:DEFAULT_SUBTITLE,...journal.preferences,pomodoroHistory:history}
   // Record ordering carries no meaning. This also keeps clients stable after merging.
   journal.records.sort((a,b)=>a.id.localeCompare(b.id))
   journal.deliverables.sort((a,b)=>a.id.localeCompare(b.id))

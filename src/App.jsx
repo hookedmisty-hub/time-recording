@@ -20,7 +20,9 @@ import DeliverableEditor from './DeliverableEditor.jsx'
 import ProjectStats from './ProjectStats.jsx'
 import DailyGoal from './DailyGoal.jsx'
 import RecordCalendar from './RecordCalendar.jsx'
-import PomodoroTimer, {PomodoroMetric} from './PomodoroTimer.jsx'
+import PomodoroTimer, {PomodoroMetric,usePomodoroHistory} from './PomodoroTimer.jsx'
+import {mergePomodoroHistory,pomodoroHistoryStorageEntries} from './pomodoro.js'
+import {POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
 import useMindfulnessAudio from './useMindfulnessAudio.js'
 import TodoList from './TodoList.jsx'
 import {TODO_KEY,loadTodos} from './todos.js'
@@ -94,7 +96,7 @@ function App(){
   const [showProjects,setShowProjects]=useState(false)
   const writeStorage=entries=>{
     const previous=entries.map(([key])=>localStorage.getItem(key))
-    try{for(const [key,value] of entries)localStorage.setItem(key,JSON.stringify(value))}
+    try{for(const [key,value] of entries){if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value))}}
     catch(err){
       entries.forEach(([key],i)=>{if(previous[i]===null)localStorage.removeItem(key);else localStorage.setItem(key,previous[i])})
       throw err
@@ -116,6 +118,7 @@ function App(){
     setCategories(next);setRecords(nextRecords)
   }
   const [preferences,setPreferences]=useState(loadPreferences)
+  const pomodoroHistory=usePomodoroHistory()
   const savePreferences=subtitle=>{const next=validatePreferences({...preferences,subtitle:subtitle.trim()||DEFAULT_SUBTITLE});localStorage.setItem(PREFERENCES_KEY,JSON.stringify(next));setPreferences(next)}
   const saveCalendarEvents=calendarEvents=>{const next=validatePreferences({...preferences,calendarEvents});localStorage.setItem(PREFERENCES_KEY,JSON.stringify(next));setPreferences(next)}
   const savePlans=plans=>{const next=validatePreferences({...preferences,plans});localStorage.setItem(PREFERENCES_KEY,JSON.stringify(next));setPreferences(next)}
@@ -167,11 +170,16 @@ function App(){
   }
   const deliveryProjects=projects.filter(p=>p.id!==UNASSIGNED_PROJECT&&(!deliveryProjectId||p.id===deliveryProjectId)&&
     (!p.archived||p.id===deliveryProjectId||deliverables.some(item=>item.projectId===p.id)))
-  const cloudSnapshot=useMemo(()=>({records,categories,projects,deliverables,goals,todos,rewards,...(preferences.subtitle!==DEFAULT_SUBTITLE||preferences.routine||preferences.checkins||preferences.plans||preferences.calendarEvents?.length?{preferences}:{})}),[records,categories,projects,deliverables,goals,todos,rewards,preferences])
+  const journalPreferences=useMemo(()=>pomodoroHistory?.archive?{...preferences,pomodoroHistory:pomodoroHistory.archive}:preferences,[preferences,pomodoroHistory])
+  const cloudSnapshot=useMemo(()=>({records,categories,projects,deliverables,goals,todos,rewards,...(journalPreferences.subtitle!==DEFAULT_SUBTITLE||journalPreferences.routine||journalPreferences.checkins||journalPreferences.plans||journalPreferences.calendarEvents||journalPreferences.pomodoroHistory?{preferences:journalPreferences}:{})}),[records,categories,projects,deliverables,goals,todos,rewards,journalPreferences])
   const cloudSync=useCloudSync(cloudSnapshot,next=>{
-    writeStorage([[KEY,next.records],[CATEGORY_KEY,next.categories],[PROJECT_KEY,next.projects],[DELIVERABLE_KEY,next.deliverables],[GOAL_KEY,next.goals],[TODO_KEY,next.todos],[REWARD_KEY,next.rewards],[PREFERENCES_KEY,next.preferences||{subtitle:DEFAULT_SUBTITLE}]])
+    const {pomodoroHistory:archive,...nextPreferences}=next.preferences||{subtitle:DEFAULT_SUBTITLE}
+    const entries=[[KEY,next.records],[CATEGORY_KEY,next.categories],[PROJECT_KEY,next.projects],[DELIVERABLE_KEY,next.deliverables],[GOAL_KEY,next.goals],[TODO_KEY,next.todos],[REWARD_KEY,next.rewards],[PREFERENCES_KEY,nextPreferences]]
+    if(archive||pomodoroHistory?.archive)entries.push(...pomodoroHistoryStorageEntries(localStorage,archive))
+    writeStorage(entries)
+    if(archive||pomodoroHistory?.archive)window.dispatchEvent(new Event(POMODORO_HISTORY_EVENT))
     setRecords(next.records);setCategories(next.categories);setProjects(next.projects);setDeliverables(next.deliverables)
-    setPreferences(next.preferences||{subtitle:DEFAULT_SUBTITLE});setGoals(next.goals);setTodos(next.todos);setRewards(next.rewards);setGoalRevision(n=>n+1)
+    setPreferences(nextPreferences);setGoals(next.goals);setTodos(next.todos);setRewards(next.rewards);setGoalRevision(n=>n+1)
   },setRecords)
   const [showAccount,setShowAccount]=useState(false)
   const [showGuide,setShowGuide]=useState(false)
@@ -232,6 +240,7 @@ function App(){
   const restoreBackup=()=>{
     if(!canRestore)return
     const settings=restoreSettings?importData.settings:null
+    const {pomodoroHistory:backupHistory,...backupPreferences}=settings?.preferences||{}
     let mergedWork
     try{
       mergedWork=mergeDeliverables(settings?.projects||projects,projects,deliverables,importData.settings?.projects||[],importData.deliverables,restoreSettings)
@@ -247,13 +256,15 @@ function App(){
     const entries=[[KEY,merged],[CATEGORY_KEY,nextCategories],[PROJECT_KEY,nextProjects],[DELIVERABLE_KEY,mergedWork.deliverables]]
     if(settings){
       entries.push([GOAL_KEY,settings.goals],[REWARD_KEY,settings.rewards])
-      if(settings.preferences)entries.push([PREFERENCES_KEY,settings.preferences])
+      if(settings.preferences)entries.push([PREFERENCES_KEY,backupPreferences])
+      if(backupHistory)entries.push(...pomodoroHistoryStorageEntries(localStorage,mergePomodoroHistory(pomodoroHistory?.archive,backupHistory)))
       if(settings.todos)entries.push([TODO_KEY,settings.todos])
     }
     try{writeStorage(entries)}
     catch{setImportError('保存失败，浏览器存储空间不足或不可用；尚未恢复，请先导出当前记录。');return}
     if(settings){
-      if(settings.preferences)setPreferences(settings.preferences)
+      if(settings.preferences)setPreferences(backupPreferences)
+      if(backupHistory)window.dispatchEvent(new Event(POMODORO_HISTORY_EVENT))
       if(settings.todos)setTodos(settings.todos)
       setGoals(settings.goals);setRewards(settings.rewards);setGoalRevision(n=>n+1)
     }
@@ -346,7 +357,7 @@ function App(){
     if(!records.length)return
     if(window.confirm(`确定删除所有日期的 ${records.length} 条活动记录吗？此操作无法撤销，未结算的奖励将重新计算。建议先导出备份。`))setRecords([])
   }
-  const exportJSON=()=>{const blob=new Blob([JSON.stringify({version:'1.4',exportedAt:new Date().toISOString(),records:records.map(r=>({...r,categoryColor:categoryColor(r.category),categoryKind:categoryInfo(r.category)?.kind||'other'})),goals,rewards,categories,projects,deliverables,todos,preferences},null,2)],{type:'application/json'});const a=document.createElement('a');const url=URL.createObjectURL(blob);a.href=url;a.download=`time-recording-${localDate()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+  const exportJSON=()=>{const blob=new Blob([JSON.stringify({version:'1.4',exportedAt:new Date().toISOString(),records:records.map(r=>({...r,categoryColor:categoryColor(r.category),categoryKind:categoryInfo(r.category)?.kind||'other'})),goals,rewards,categories,projects,deliverables,todos,preferences:journalPreferences},null,2)],{type:'application/json'});const a=document.createElement('a');const url=URL.createObjectURL(blob);a.href=url;a.download=`time-recording-${localDate()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
   const addFromGap = gap => {
     const start=gap.start===DAY ? DAY-1 : gap.start
     const end=timeLabel(gap.end)
@@ -454,7 +465,7 @@ function App(){
       <small>占已记录时间 {total?Math.round(research/total*100):0}%</small>
      </div>
     </div>
-    <PomodoroMetric date={date} today={today}/>
+    <PomodoroMetric date={date} today={today} history={pomodoroHistory}/>
     <DailyGoal key={`${date}-${goalRevision}`} date={date} minutes={research+auxiliary} onGoalsChange={setGoals}/>
    </section>
    <div className="grid overview-support">
@@ -515,7 +526,7 @@ function App(){
     </div>
   </>}
   {tab==='rewards'&&<Rewards records={records} categories={categories} goals={goals} state={rewards} onSave={saveRewards} today={localDate()}/>}
-  {tab==='history'&&<HistoryCalendar onViewChange={setHistoryView} date={date} onDateChange={setDate} events={preferences.calendarEvents} onEventsChange={saveCalendarEvents} plans={preferences.plans} records={records} categories={categories} projects={projects} deliverables={deliverables} onOpenDeliverable={d=>openDeliverables(d.projectId)} onDeliverableChange={saveDeliverable} onPlansChange={savePlans}><section className="card"><div className="card-title history-list-title"><h2>{date} · 活动清单</h2><div className="backup-actions"><button className="secondary" onClick={()=>{setShowImport(true);setImportData(null);setRestoreSettings(false);setImportChoices({});setImportError('');setImportMessage('')}}>导入 JSON</button><button className="secondary" onClick={exportJSON}><Download size={16}/> 导出全部 JSON</button></div></div>{recordsView}<div className="actions"><button type="button" className="guide-link clear-records-link" disabled={!records.length} onClick={clearAllRecords}>清除所有记录</button></div></section></HistoryCalendar>}
+  {tab==='history'&&<HistoryCalendar onViewChange={setHistoryView} date={date} today={today} pomodorosByDate={pomodoroHistory?.byDate} onDateChange={setDate} events={preferences.calendarEvents} onEventsChange={saveCalendarEvents} plans={preferences.plans} records={records} categories={categories} projects={projects} deliverables={deliverables} onOpenDeliverable={d=>openDeliverables(d.projectId)} onDeliverableChange={saveDeliverable} onPlansChange={savePlans}><section className="card"><div className="card-title history-list-title"><h2>{date} · 活动清单</h2><div className="backup-actions"><button className="secondary" onClick={()=>{setShowImport(true);setImportData(null);setRestoreSettings(false);setImportChoices({});setImportError('');setImportMessage('')}}>导入 JSON</button><button className="secondary" onClick={exportJSON}><Download size={16}/> 导出全部 JSON</button></div></div>{recordsView}<div className="actions"><button type="button" className="guide-link clear-records-link" disabled={!records.length} onClick={clearAllRecords}>清除所有记录</button></div></section></HistoryCalendar>}
   {importMessage&&<p className="import-message" role="status">{importMessage}</p>}
   <footer>Time Recording · Local-first · 本地保存，可启用加密云同步</footer></main>
   {showProjects&&<ProjectManager projects={projects} deliverables={deliverables} records={records} onSave={saveProjects} onOpenDeliverables={openDeliverables} onClose={()=>setShowProjects(false)}/>}

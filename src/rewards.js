@@ -57,7 +57,7 @@ export function calculateRewards(records,categories,goals,state,today){
   if(date===today)todayBonus=bonus
   days.push({date,minutes,coreMinutes,target:target||0,restDay,met,bonus,cents,streak})
  }
- const spent=state.redemptions.reduce((s,r)=>s+r.cents,0),weekStart=mondayOf(today)
+ const spent=state.redemptions.reduce((s,r)=>s+r.cents,0),weekStart=shiftDay(today,-new Date(today+'T12:00:00Z').getUTCDay())
  let weekMinutes=0;for(let date=weekStart;date<=today;date=shiftDay(date,1))weekMinutes+=totals[date]||0
  return {earned,spent,balance:Math.max(0,earned-spent),overdrawn:Math.max(0,spent-earned),streak,todayBonus,weekMinutes,days:configured?days:[],totals}
 }

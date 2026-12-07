@@ -142,23 +142,68 @@ const LEGACY_KEY_PREFIX=POMODORO_HISTORY_PREFIX+'previous:'
 const FOCUS_KEY_PREFIX=POMODORO_HISTORY_PREFIX+'focus:'
 const FOCUS_DAY_PREFIX=POMODORO_HISTORY_PREFIX+'day:'
 
-export function summarizePomodoros(storage){
- let completed=0,previous=0
- const byDate={}
+export const POMODORO_ARCHIVE_KEY=POMODORO_HISTORY_PREFIX+'archive'
+
+export function validatePomodoroHistory(history){
+ if(!history||!Number.isSafeInteger(history.previous)||history.previous<0||
+  !history.sessions||typeof history.sessions!=='object'||Array.isArray(history.sessions)||
+  Object.entries(history.sessions).some(([id,date])=>!id||id.length>200||
+   (date!==null&&(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||
+    !Number.isFinite(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)))){
+  throw new Error('番茄历史格式无效。')
+ }
+ return history
+}
+
+export function mergePomodoroHistory(left,right){
+ if(!left||!right)return left??right
+ const sessions=new Map(Object.entries(left.sessions))
+ for(const [id,date] of Object.entries(right.sessions)){
+  const known=sessions.get(id)
+  sessions.set(id,known&&date?(known<date?known:date):known??date)
+ }
+ return {previous:Math.max(left.previous,right.previous),sessions:Object.fromEntries(sessions)}
+}
+
+export function readPomodoroHistory(storage){
+ let previous=0
+ const sessions=new Map()
  for(let index=0;index<storage.length;index++){
   const key=storage.key(index)
   if(!key?.startsWith(POMODORO_HISTORY_PREFIX)||storage.getItem(key)!=='1')continue
   if(key.startsWith(FOCUS_KEY_PREFIX)){
-   completed++
-   const day=storage.getItem(FOCUS_DAY_PREFIX+key.slice(FOCUS_KEY_PREFIX.length))
-   if(/^\d{4}-\d{2}-\d{2}$/.test(day))byDate[day]=(byDate[day]??0)+1
+   const id=key.slice(FOCUS_KEY_PREFIX.length)
+   const date=storage.getItem(FOCUS_DAY_PREFIX+id)
+   if(id&&id.length<=200)sessions.set(id,/^\d{4}-\d{2}-\d{2}$/.test(date)?date:null)
   }
   if(key.startsWith(LEGACY_KEY_PREFIX)){
    const count=Number(key.slice(LEGACY_KEY_PREFIX.length))
    if(Number.isSafeInteger(count))previous=Math.max(previous,count)
   }
  }
- return {total:completed+previous,byDate}
+ const archive=storage.getItem(POMODORO_ARCHIVE_KEY)
+ const local=previous||sessions.size?{previous,sessions:Object.fromEntries(sessions)}:undefined
+ return mergePomodoroHistory(archive?validatePomodoroHistory(JSON.parse(archive)):undefined,local)
+}
+
+export function summarizePomodoroHistory(history){
+ const byDate={}
+ const dates=Object.values(history?.sessions??{})
+ for(const date of dates)if(date)byDate[date]=(byDate[date]??0)+1
+ return {total:dates.length+(history?.previous??0),byDate}
+}
+
+export function summarizePomodoros(storage){
+ return summarizePomodoroHistory(readPomodoroHistory(storage))
+}
+
+export function pomodoroHistoryStorageEntries(storage,history){
+ const entries=[[POMODORO_ARCHIVE_KEY,history??null]]
+ for(let index=0;index<storage.length;index++){
+  const key=storage.key(index)
+  if(key?.startsWith(POMODORO_HISTORY_PREFIX)&&key!==POMODORO_ARCHIVE_KEY)entries.push([key,null])
+ }
+ return entries
 }
 
 export function savePomodoroHistory(storage,timer){
