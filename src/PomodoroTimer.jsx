@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
-import {createLucideIcon,X} from 'lucide-react'
+import {createLucideIcon,Maximize,Minimize,X} from 'lucide-react'
 import {readPomodoroHistory,summarizePomodoroHistory,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt} from './pomodoro.js'
 import {duePomodoroCue,POMODORO_SOUND_GRACE_MS} from './pomodoroAudio.js'
 import {createPomodoroStore,POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
@@ -64,12 +64,18 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  const [audioContext,setAudioContext]=useState(null)
  const [goalDraft,setGoalDraft]=useState(null)
  const [recordError,setRecordError]=useState(null)
+ const [focusMode,setFocusMode]=useState(false)
+ const wantsFullscreen=useRef(false)
+ const focusModeEntry=useRef(null)
+ const focusModeExit=useRef(null)
  const dialog=useRef(null)
  const abandonDialog=useRef(null)
  const abandonRun=useRef(null)
  const audio=useRef(null)
  const running=timer.deadline!==null
  const pending=timer.pendingFocus
+ const activeFocus=running&&timer.phase==='focus'
+ const showFocusMode=focusMode&&activeFocus
  const confirmDeadline=pending?pending.finishedAt+POMODORO_CONFIRM_MS:null
  const nextDeadline=timer.deadline??confirmDeadline
  const pendingId=pending?.id
@@ -79,6 +85,42 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  const clock=countdownLabel(remaining)
  const confirmClock=pending?countdownLabel(Math.max(0,confirmDeadline-now)):null
  const streakExpiry=pomodoroStreakExpiresAt(timer)
+
+ const exitFocusMode=useCallback(()=>{
+  wantsFullscreen.current=false
+  setFocusMode(false)
+  if(document.fullscreenElement===dialog.current)void document.exitFullscreen().catch(()=>{})
+ },[])
+
+ const enterFocusMode=()=>{
+  const panel=dialog.current
+  wantsFullscreen.current=true
+  setFocusMode(true)
+  // The viewport-sized dialog also works when native fullscreen is unavailable.
+  void panel.requestFullscreen?.().then(()=>{
+   if(!wantsFullscreen.current&&document.fullscreenElement===panel)return document.exitFullscreen()
+  }).catch(()=>{})
+ }
+
+ useEffect(()=>{
+  let wasFullscreen=false
+  const onFullscreenChange=()=>{
+   const ownsFullscreen=document.fullscreenElement===dialog.current
+   if(wasFullscreen&&!ownsFullscreen)exitFocusMode()
+   wasFullscreen=ownsFullscreen
+  }
+  document.addEventListener('fullscreenchange',onFullscreenChange)
+  return ()=>document.removeEventListener('fullscreenchange',onFullscreenChange)
+ },[exitFocusMode])
+
+ useEffect(()=>{
+  if(focusMode&&!activeFocus)exitFocusMode()
+ },[activeFocus,focusMode,exitFocusMode])
+
+ useEffect(()=>{
+  if(showFocusMode)focusModeExit.current?.focus()
+  else if(wantsFullscreen.current===false&&dialog.current?.open)focusModeEntry.current?.focus()
+ },[showFocusMode])
 
  const enableAudio=useCallback(()=>{
   try{
@@ -177,7 +219,15 @@ export default function PomodoroTimer({available,categories,recordFocus}){
     {pending&&<span className="pomodoro-trigger-time" aria-hidden="true">待确认 · {confirmClock}</span>}
     {status&&<span className="pomodoro-trigger-time">{status}</span>}
    </button>}
-  <dialog ref={dialog} className="modal pomodoro-dialog" aria-labelledby="pomodoro-title">
+  <dialog ref={dialog} className={`modal pomodoro-dialog${showFocusMode?' pomodoro-focus-mode':''}`}
+   aria-labelledby={showFocusMode?undefined:'pomodoro-title'} aria-label={showFocusMode?'专注模式':undefined}
+   onClose={exitFocusMode} onCancel={event=>{if(showFocusMode){event.preventDefault();exitFocusMode()}}}>
+   {showFocusMode?<div className="pomodoro-focus-display">
+    <button ref={focusModeExit} type="button" className="icon-btn pomodoro-focus-exit" aria-label="退出专注模式"
+     title="退出专注模式" onClick={exitFocusMode}><Minimize size={18} aria-hidden="true"/></button>
+    {goal.trim()&&<p className="pomodoro-focus-display-goal">{goal.trim()}</p>}
+    <output className="pomodoro-focus-clock" role="timer" aria-live="off" aria-label="剩余时间">{clock}</output>
+   </div>:<>
    <div className="modal-header">
     <h2 id="pomodoro-title">番茄钟</h2>
     <button type="button" className="close" aria-label="关闭番茄钟" onClick={()=>dialog.current.close()}>
@@ -221,12 +271,16 @@ export default function PomodoroTimer({available,categories,recordFocus}){
    </p>
    <div className="actions">
     {(running||pending)&&<button type="button" className="secondary" onClick={()=>{abandonRun.current=runId;abandonDialog.current.showModal()}}>放弃</button>}
+    {activeFocus&&<button ref={focusModeEntry} type="button" className="secondary pomodoro-focus-entry" onClick={enterFocusMode}>
+     <Maximize size={15} aria-hidden="true"/>进入专注模式
+    </button>}
     {pending&&<button type="button" className="primary" onClick={()=>dispatch({type:'confirm'})}>确认完成</button>}
     {!running&&!pending&&<button type="button" className="primary"
      onClick={()=>{enableAudio();dispatch({type:'start',goal:isFocus?goal:undefined,categoryId:isFocus?categoryId:undefined})}}>{isFocus?'开始':'开始休息'}</button>}
    </div>
    {pendingId&&recordError===pendingId&&<p className="form-error" role="alert">专注记录保存失败，请重试。</p>}
    <div role="status">{message&&<p className="pomodoro-completion">{message}</p>}</div>
+   </>}
   </dialog>
   <dialog ref={abandonDialog} className="modal pomodoro-dialog" role="alertdialog"
    aria-labelledby="pomodoro-abandon-title" aria-describedby="pomodoro-abandon-description">

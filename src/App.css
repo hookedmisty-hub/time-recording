@@ -439,6 +439,13 @@ form label.midnight-option{display:flex;align-items:center;gap:8px}form .midnigh
 .pomodoro-confirm-note{margin:0 0 12px;color:#a9b6cc;font-size:13px;line-height:1.5}
 .pomodoro-dialog .actions{justify-content:center;flex-wrap:wrap}
 .pomodoro-dialog .actions>.primary{min-width:80px}
+.pomodoro-focus-entry{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.modal.pomodoro-focus-mode{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:#0b101b;color:#e8ecf5}
+.pomodoro-focus-display{position:relative;display:grid;align-content:center;justify-items:center;gap:clamp(16px,4vh,34px);min-height:100%;padding:72px clamp(18px,8vw,70px);text-align:center}
+.pomodoro-focus-display-goal{max-width:36ch;margin:0;color:#c4cde0;font-size:clamp(17px,3vw,32px);line-height:1.45;overflow-wrap:anywhere}
+.pomodoro-focus-clock{font-size:clamp(56px,15vw,180px);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pomodoro-focus-exit{position:absolute;inset-block-start:calc(16px + env(safe-area-inset-top,0px));inset-inline-end:calc(16px + env(safe-area-inset-right,0px));display:grid;place-items:center;width:40px;height:40px;border-radius:8px}
+.pomodoro-focus-exit:is(:hover,:focus-visible){background:#202b3e}
 @media(max-width:650px){.header-controls{gap:10px}.header-account{font-size:12px}}
 
 .sidebar-account{margin-top:auto;padding:28px 15px 8px;color:#b9acd9;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
