@@ -37,8 +37,8 @@ import {PROJECT_KEY,loadProjects,includeProjects,normalizeProjectRecords,UNASSIG
 import {CATEGORY_KEY,loadCategories,includeCategories,keepUncategorizedLast,splitHourly,workCategory} from './categories.js'
 import { planImport } from './backup.js'
 import {RECORD_KEY as KEY,DAY_MINUTES as DAY,absoluteInterval} from './recordIntervals.js'
-import {addPomodoroRecords} from './pomodoroRecords.js'
-import {addTimedRecords,MINDFULNESS_RECORD_PREFIX} from './timedRecords.js'
+import {addPomodoroRecords,groupPomodoroSegments,mergedPomodoroGapRecords,POMODORO_FOCUS_TITLE_PREFIX} from './pomodoroRecords.js'
+import {addTimedRecords,MINDFULNESS_RECORD_PREFIX,POMODORO_RECORD_PREFIX} from './timedRecords.js'
 
 const MINDFULNESS_CATEGORY={id:'mindfulness-practice',name:'正念练习',color:'#818cf8',kind:'other'}
 const QUICK_GAP_PERIODS = [
@@ -120,6 +120,12 @@ function App(){
     setCategories(next);setRecords(nextRecords)
   }
   const [preferences,setPreferences]=useState(loadPreferences)
+  const {mergedPomodoroDates}=preferences
+  const statisticsRecords=useMemo(()=>{
+    const gaps=(mergedPomodoroDates??[]).flatMap(day=>
+      mergedPomodoroGapRecords(groupPomodoroSegments(segmentsForDay(records,day,categories)),day,categories))
+    return gaps.length?[...records,...gaps]:records
+  },[records,categories,mergedPomodoroDates])
   const pomodoroHistory=usePomodoroHistory()
   const savePreferences=subtitle=>{const next=validatePreferences({...preferences,subtitle:subtitle.trim()||DEFAULT_SUBTITLE});localStorage.setItem(PREFERENCES_KEY,JSON.stringify(next));setPreferences(next)}
   const saveCalendarEvents=calendarEvents=>{const next=validatePreferences({...preferences,calendarEvents});localStorage.setItem(PREFERENCES_KEY,JSON.stringify(next));setPreferences(next)}
@@ -140,9 +146,9 @@ function App(){
     if(!rewards.pending||rewards.pending.date>today)return
     const latest=loadJSON(REWARD_KEY,null)
     if(latest&&JSON.stringify(latest)!==JSON.stringify(rewards))return
-    const next=settlePending(rewards,calculateRewards(records,categories,goals,rewards,today),today)
+    const next=settlePending(rewards,calculateRewards(statisticsRecords,categories,goals,rewards,today),today)
     try{localStorage.setItem(REWARD_KEY,JSON.stringify(next));setRewards(next)}catch{/* Keep pending rules usable if storage is unavailable. */}
-  },[records,categories,goals,rewards,today])
+  },[statisticsRecords,categories,goals,rewards,today])
   const [goalRevision,setGoalRevision]=useState(0)
   const saveRewards=next=>{localStorage.setItem(REWARD_KEY,JSON.stringify(next));setRewards(next)}
   const [restoreSettings,setRestoreSettings]=useState(false)
@@ -178,7 +184,7 @@ function App(){
   const deliveryProjects=projects.filter(p=>p.id!==UNASSIGNED_PROJECT&&(!deliveryProjectId||p.id===deliveryProjectId)&&
     (!p.archived||p.id===deliveryProjectId||deliverables.some(item=>item.projectId===p.id)))
   const journalPreferences=useMemo(()=>pomodoroHistory?.archive?{...preferences,pomodoroHistory:pomodoroHistory.archive}:preferences,[preferences,pomodoroHistory])
-  const cloudSnapshot=useMemo(()=>({records,categories,projects,deliverables,goals,todos,rewards,...(journalPreferences.subtitle!==DEFAULT_SUBTITLE||journalPreferences.routine||journalPreferences.checkins||journalPreferences.plans||journalPreferences.calendarEvents||journalPreferences.durationCategoryIds?.length||journalPreferences.pomodoroHistory?{preferences:journalPreferences}:{})}),[records,categories,projects,deliverables,goals,todos,rewards,journalPreferences])
+  const cloudSnapshot=useMemo(()=>({records,categories,projects,deliverables,goals,todos,rewards,...(journalPreferences.subtitle!==DEFAULT_SUBTITLE||journalPreferences.routine||journalPreferences.checkins||journalPreferences.plans||journalPreferences.calendarEvents||journalPreferences.durationCategoryIds?.length||journalPreferences.mergedPomodoroDates?.length||journalPreferences.pomodoroHistory?{preferences:journalPreferences}:{})}),[records,categories,projects,deliverables,goals,todos,rewards,journalPreferences])
   const cloudSync=useCloudSync(cloudSnapshot,next=>{
     const {pomodoroHistory:archive,...nextPreferences}=next.preferences||{subtitle:DEFAULT_SUBTITLE}
     const entries=[[KEY,next.records],[CATEGORY_KEY,next.categories],[PROJECT_KEY,next.projects],[DELIVERABLE_KEY,next.deliverables],[GOAL_KEY,next.goals],[TODO_KEY,next.todos],[REWARD_KEY,next.rewards],[PREFERENCES_KEY,nextPreferences]]
@@ -290,13 +296,32 @@ function App(){
     {id:'example-walk',title:'午间散步',date:today,start:'12:30',end:'13:00',category:'健康运动'},
   ]
   const durationCategories=categories.filter(category=>preferences.durationCategoryIds?.includes(category.id))
-  const chartRecords=showExamples?examples:records
   const chartCategories=showExamples?includeCategories(categories,examples):categories
   const daily=useMemo(()=>segmentsForDay(records,date,categories),[records,date,categories])
-  const total=daily.reduce((s,r)=>s+r.segmentMinutes,0)
-  const research=daily.reduce((s,r)=>s+r.segmentCore,0)
-  const auxiliary=daily.reduce((s,r)=>s+r.segmentAuxiliary,0)
-  const gaps=useMemo(()=>calculateGaps(daily),[daily])
+  const pomodoroGroups=useMemo(()=>groupPomodoroSegments(daily),[daily])
+  const mergeActivities=mergedPomodoroDates?.includes(date)??false
+  const [mergeError,setMergeError]=useState('')
+  const canMergeActivities=pomodoroGroups.some(group=>group.length>1)
+  const toggleMergedActivities=()=>{
+    const dates=mergedPomodoroDates??[]
+    try{
+      const next=validatePreferences({...preferences,mergedPomodoroDates:mergeActivities?dates.filter(day=>day!==date):[...dates,date]})
+      localStorage.setItem(PREFERENCES_KEY,JSON.stringify(next))
+      setPreferences(next)
+      setMergeError('')
+    }catch{setMergeError('无法保存合并设置，请检查浏览器存储后重试。')}
+  }
+  const statisticsDay=useMemo(()=>mergeActivities&&statisticsRecords!==records?
+    segmentsForDay(statisticsRecords,date,categories):daily,[mergeActivities,statisticsRecords,records,date,categories,daily])
+  const chartRecords=showExamples?examples:statisticsRecords
+  const total=statisticsDay.reduce((s,r)=>s+r.segmentMinutes,0)
+  const research=statisticsDay.reduce((s,r)=>s+r.segmentCore,0)
+  const auxiliary=statisticsDay.reduce((s,r)=>s+r.segmentAuxiliary,0)
+  const gaps=useMemo(()=>calculateGaps(statisticsDay),[statisticsDay])
+  const timelineSegments=mergeActivities?pomodoroGroups.map(group=>{
+    const {id,title,category,segmentStart}=group[0]
+    return {id,title,category,segmentStart,segmentEnd:group.at(-1).segmentEnd}
+  }):daily
   const timelineGaps=splitHourly(gaps)
   const quickGapGroups=QUICK_GAP_PERIODS.map(period=>({
     label:period.label,
@@ -311,7 +336,7 @@ function App(){
   const covered=DAY-uncovered
   const coreCategory=workCategory(categories,'core')
   const auxCategory=workCategory(categories,'research')
-  const chartDay=showExamples?segmentsForDay(examples,date,chartCategories):daily
+  const chartDay=showExamples?segmentsForDay(examples,date,chartCategories):statisticsDay
   const categoryData=[
     ...chartCategories.filter(c=>!['core','research'].includes(c.kind)).map(({name,color})=>({name,value:chartDay.filter(r=>r.category===name).reduce((sum,r)=>sum+r.segmentMinutes,0),color})),
     {name:coreCategory.name,value:chartDay.reduce((sum,r)=>sum+r.segmentCore,0),color:coreCategory.color},
@@ -373,9 +398,55 @@ function App(){
     const end=timeLabel(gap.end)
     openNew({date,start:timeLabel(start),end})
   }
-  const currentStreak=useMemo(()=>calculateRewards(records,categories,goals,rewards,today).streak,[records,categories,goals,rewards,today])
-  const datePicker=<RecordCalendar date={date} onChange={setDate} records={records} categories={categories}/>
-  const recordsView= daily.length ? daily.map(r=><div className="record" key={`${r.id}-${r.segmentStart}`}><div className="record-time">{timeLabel(r.segmentStart)}<span>—</span>{r.segmentEnd===DAY?'24:00':timeLabel(r.segmentEnd)}</div><div className="record-main"><strong>{r.title}</strong><div><span className="dot" style={{background:categoryColor(r.category)}}/>{r.category}{r.project&&isResearch(r.category)?` · ${r.project}`:''}{deliverableById.has(r.deliverableId)?` · ${deliverableById.get(r.deliverableId).name}`:''}{isResearch(r.category)?` · ${coreCategory.name} ${r.segmentCore} 分 / ${auxCategory.name} ${r.segmentAuxiliary} 分`:''}{r.continuesFromYesterday?' · 昨日开始':''}{r.continuesTomorrow?' · 延续至次日':''}</div></div><div className="record-duration">{pretty(r.segmentMinutes)}</div><button title="编辑" className="icon-btn" onClick={()=>edit(r)}><Pencil size={15}/></button><button title="删除" className="icon-btn" onClick={()=>remove(r.id)}><Trash2 size={15}/></button></div>) : <div className="empty">还没有记录。点击右上角「添加记录」开始吧。</div>
+  const currentStreak=useMemo(()=>calculateRewards(statisticsRecords,categories,goals,rewards,today).streak,[statisticsRecords,categories,goals,rewards,today])
+  const datePicker=<RecordCalendar date={date} onChange={setDate} records={statisticsRecords} categories={categories}/>
+  const recordTime=(start,end)=><span className="record-time">{timeLabel(start)}<span>—</span>{timeLabel(end)}</span>
+  const recordTitle=r=>r.id?.startsWith(POMODORO_RECORD_PREFIX)&&r.title.startsWith(`${POMODORO_FOCUS_TITLE_PREFIX}：`)?
+    <><span className="pomodoro-record-tag">{POMODORO_FOCUS_TITLE_PREFIX}</span>{' '}
+    {r.title.slice(POMODORO_FOCUS_TITLE_PREFIX.length+1)}</>:r.title
+  const recordMetadata=r=><>
+    <span className="dot" style={{background:categoryColor(r.category)}}/>{r.category}
+    {r.project&&isResearch(r.category)?` · ${r.project}`:''}
+    {deliverableById.has(r.deliverableId)?` · ${deliverableById.get(r.deliverableId).name}`:''}
+    {isResearch(r.category)?` · ${coreCategory.name} ${r.segmentCore} 分 / ${auxCategory.name} ${r.segmentAuxiliary} 分`:''}
+    {r.continuesFromYesterday?' · 昨日开始':''}{r.continuesTomorrow?' · 延续至次日':''}
+  </>
+  const recordRow=r=><div className="record" key={`${r.id}-${r.segmentStart}`}>
+    {recordTime(r.segmentStart,r.segmentEnd)}
+    <div className="record-main"><strong>{recordTitle(r)}</strong><div>{recordMetadata(r)}</div></div>
+    <div className="record-duration">{pretty(r.segmentMinutes)}</div>
+    <button title="编辑" className="icon-btn" onClick={()=>edit(r)}><Pencil size={15}/></button>
+    <button title="删除" className="icon-btn" onClick={()=>remove(r.id)}><Trash2 size={15}/></button>
+  </div>
+  const recordsView=daily.length?daily.map(recordRow):<div className="empty">还没有记录。点击右上角「添加记录」开始吧。</div>
+  const activityRecordsView=mergeActivities&&canMergeActivities?pomodoroGroups.map(group=>{
+    const [first]=group
+    if(group.length===1)return recordRow(first)
+    const last=group.at(-1)
+    const totals=group.reduce((sum,segment)=>({
+      segmentMinutes:sum.segmentMinutes+segment.segmentMinutes,
+      segmentCore:sum.segmentCore+segment.segmentCore,
+      segmentAuxiliary:sum.segmentAuxiliary+segment.segmentAuxiliary,
+    }),{segmentMinutes:0,segmentCore:0,segmentAuxiliary:0})
+    const elapsed=last.segmentEnd-first.segmentStart
+    const tracksWork=isResearch(first.category)
+    const gapMinutes=elapsed-totals.segmentMinutes
+    return <details className="activity-record-group" key={`merged-${first.id}-${first.segmentStart}`}>
+      <summary className="record">
+        {recordTime(first.segmentStart,last.segmentEnd)}
+        <span className="record-main">
+          <strong>{recordTitle(first)}</strong>
+          <span className="activity-record-group-meta">
+            {recordMetadata({...first,...totals,segmentAuxiliary:totals.segmentAuxiliary+(tracksWork?gapMinutes:0),
+              continuesTomorrow:last.continuesTomorrow})}
+          </span>
+        </span>
+        <span className="record-duration">{pretty(elapsed)}</span>
+        <ChevronDown size={15} aria-hidden="true"/>
+      </summary>
+      <div className="activity-record-group-items">{group.map(recordRow)}</div>
+    </details>
+  }):recordsView
   const recordTimeFields = (
     <div className="form-row record-time-row">
       <label>开始时间<TemporalInput required type="time" value={form.start} onChange={e=>{
@@ -483,12 +554,19 @@ function App(){
     <TodoList key={date} date={date} items={todos[date]||[]} onChange={saveTodos}/>
    </div>
    <section className="card overview-activities">
-    <div className="card-title"><h2>当日活动</h2><span>{showExamples?'3 条示例':`${daily.length} 段活动`}</span></div>
+    <div className="card-title"><h2>当日活动</h2>
+     <div className="overview-activity-actions">
+      <span>{showExamples?'3 条示例':`${mergeActivities?pomodoroGroups.length:daily.length} 段活动`}</span>
+      <button type="button" className="secondary" aria-pressed={mergeActivities} disabled={!canMergeActivities&&!mergeActivities}
+       onClick={toggleMergedActivities}>自动合并</button>
+     </div>
+    </div>
+    {mergeError&&<p className="form-error" role="alert">{mergeError}</p>}
     <div className="overview-timeline">
      <div className="overview-timeline-heading"><h3>24 小时时间轴</h3><span>点击空档补录</span></div>
      <div className="timeline-bar">
-      {daily.map(r=><div key={`${r.id}-${r.segmentStart}`} title={`${r.title} · ${timeLabel(r.segmentStart)}–${timeLabel(r.segmentEnd)}`} className="timeline-piece"
-       style={{left:`${r.segmentStart/DAY*100}%`,width:`${r.segmentMinutes/DAY*100}%`,background:categoryColor(r.category)}}/>)}
+      {timelineSegments.map(r=><div key={`${r.id}-${r.segmentStart}`} title={`${r.title} · ${timeLabel(r.segmentStart)}–${timeLabel(r.segmentEnd)}`} className="timeline-piece"
+       style={{left:`${r.segmentStart/DAY*100}%`,width:`${(r.segmentEnd-r.segmentStart)/DAY*100}%`,background:categoryColor(r.category)}}/>)}
       {timelineGaps.map(g=><button key={g.start} title={`补录 ${timeLabel(g.start)}–${g.end===DAY?'24:00':timeLabel(g.end)}`} className="timeline-gap"
        style={{left:`${g.start/DAY*100}%`,width:`${(g.end-g.start)/DAY*100}%`}} onClick={()=>addFromGap(g)}/>)}
      </div>
@@ -509,7 +587,7 @@ function App(){
     </div>
     <div className="overview-activity-details">
      <div className="overview-activity-list">
-      {showExamples?<><p className="import-help">示例预览。添加或导入自己的记录后，这些示例会隐藏。</p>{examples.map(example=><div className="record" key={example.title}><div className="record-time">{example.start}–{example.end}</div><div className="record-main"><strong>{example.title}</strong><div>{example.coreMinutes!=null?`${coreCategory.name} 45 分 · ${auxCategory.name} 15 分`:`${example.category} · 30 分`}</div></div></div>)}</>:recordsView}
+      {showExamples?<><p className="import-help">示例预览。添加或导入自己的记录后，这些示例会隐藏。</p>{examples.map(example=><div className="record" key={example.title}><div className="record-time">{example.start}–{example.end}</div><div className="record-main"><strong>{example.title}</strong><div>{example.coreMinutes!=null?`${coreCategory.name} 45 分 · ${auxCategory.name} 15 分`:`${example.category} · 30 分`}</div></div></div>)}</>:activityRecordsView}
      </div>
      {categoryData.length>0&&<OverviewDistribution key={date} data={categoryData}/>}
     </div>
@@ -528,8 +606,8 @@ function App(){
   {tab==='stats'&&<><div className="topline overview-date-toolbar statistics-toolbar">
     <CategoryDurationPicker categories={categories} selected={durationCategories} onChange={saveDurationCategories}/>
     {datePicker}
-   </div>{showExamples&&<p className="import-help">示例预览。添加或导入自己的记录后，图表会显示真实数据。</p>}<div className="grid"><CategoryTrend records={chartRecords} categories={chartCategories} date={date} segmentsForDay={segmentsForDay}/><section className="card"><div className="card-title"><h2>所选日期的分类分布</h2></div>{categoryData.length?<><div className="donut"><ResponsiveContainer width="100%" height={245}><PieChart><Pie data={categoryData} dataKey="value" nameKey="name" innerRadius={65} outerRadius={95}>{categoryData.map(x=><Cell key={x.name} fill={x.color}/>)}</Pie><Tooltip contentStyle={{backgroundColor:"rgba(20, 28, 45, .91)",border:"1px solid rgba(150, 165, 195, .32)",borderRadius:10,boxShadow:"0 6px 18px #0004",backdropFilter:"blur(6px)",color:"#e8ecf5"}} labelStyle={{color:"#e8ecf5"}} formatter={v=>pretty(v)}/></PieChart></ResponsiveContainer></div><div className="legend">{categoryData.map(x=><div key={x.name}><span className="dot" style={{background:x.color}}/>{x.name}<b>{pretty(x.value)}</b></div>)}</div></>:<div className="empty">该日期暂无数据</div>}</section></div><div className="grid routine-grid"><RoutineTrend type="sleep" records={records} categories={categories} date={date} settings={preferences.routine} onSettingsChange={saveRoutineSettings}/><RoutineTrend type="work" records={records} categories={categories} goals={goals} date={date} settings={preferences.routine} onSettingsChange={saveRoutineSettings}/>
-    {durationCategories.map(category=><CategoryDurationTrend key={category.id} category={category} records={records}
+   </div>{showExamples&&<p className="import-help">示例预览。添加或导入自己的记录后，图表会显示真实数据。</p>}<div className="grid"><CategoryTrend records={chartRecords} categories={chartCategories} date={date} segmentsForDay={segmentsForDay}/><section className="card"><div className="card-title"><h2>所选日期的分类分布</h2></div>{categoryData.length?<><div className="donut"><ResponsiveContainer width="100%" height={245}><PieChart><Pie data={categoryData} dataKey="value" nameKey="name" innerRadius={65} outerRadius={95}>{categoryData.map(x=><Cell key={x.name} fill={x.color}/>)}</Pie><Tooltip contentStyle={{backgroundColor:"rgba(20, 28, 45, .91)",border:"1px solid rgba(150, 165, 195, .32)",borderRadius:10,boxShadow:"0 6px 18px #0004",backdropFilter:"blur(6px)",color:"#e8ecf5"}} labelStyle={{color:"#e8ecf5"}} formatter={v=>pretty(v)}/></PieChart></ResponsiveContainer></div><div className="legend">{categoryData.map(x=><div key={x.name}><span className="dot" style={{background:x.color}}/>{x.name}<b>{pretty(x.value)}</b></div>)}</div></>:<div className="empty">该日期暂无数据</div>}</section></div><div className="grid routine-grid"><RoutineTrend type="sleep" records={statisticsRecords} categories={categories} date={date} settings={preferences.routine} onSettingsChange={saveRoutineSettings}/><RoutineTrend type="work" records={statisticsRecords} categories={categories} goals={goals} date={date} settings={preferences.routine} onSettingsChange={saveRoutineSettings}/>
+    {durationCategories.map(category=><CategoryDurationTrend key={category.id} category={category} records={statisticsRecords}
       categories={categories} date={date} segmentsForDay={segmentsForDay}/>)}
    </div><ProjectStats records={chartRecords} categories={chartCategories} projects={projects} date={date}/></>}
   {tab==='deliverables'&&<>
@@ -541,7 +619,7 @@ function App(){
       {!deliveryProjects.length&&<section className="card"><p>先创建一个项目，再添加交付项。</p><button className="secondary" onClick={()=>setShowProjects(true)}>打开项目管理</button></section>}
     </div>
   </>}
-  {tab==='rewards'&&<Rewards records={records} categories={categories} goals={goals} state={rewards} onSave={saveRewards} today={localDate()}/>}
+  {tab==='rewards'&&<Rewards records={statisticsRecords} categories={categories} goals={goals} state={rewards} onSave={saveRewards} today={localDate()}/>}
   {tab==='history'&&<HistoryCalendar onViewChange={setHistoryView} date={date} today={today} pomodorosByDate={pomodoroHistory?.byDate} onDateChange={setDate} events={preferences.calendarEvents} onEventsChange={saveCalendarEvents} plans={preferences.plans} records={records} categories={categories} projects={projects} deliverables={deliverables} onOpenDeliverable={d=>openDeliverables(d.projectId)} onDeliverableChange={saveDeliverable} onPlansChange={savePlans}><section className="card"><div className="card-title history-list-title"><h2>{date} · 活动清单</h2><div className="backup-actions"><button className="secondary" onClick={()=>{setShowImport(true);setImportData(null);setRestoreSettings(false);setImportChoices({});setImportError('');setImportMessage('')}}>导入 JSON</button><button className="secondary" onClick={exportJSON}><Download size={16}/> 导出全部 JSON</button></div></div>{recordsView}<div className="actions"><button type="button" className="guide-link clear-records-link" disabled={!records.length} onClick={clearAllRecords}>清除所有记录</button></div></section></HistoryCalendar>}
   {importMessage&&<p className="import-message" role="status">{importMessage}</p>}
   <footer>Time Recording · Local-first · 本地保存，可启用加密云同步</footer></main>

@@ -27,7 +27,8 @@ form label.midnight-option{display:flex;align-items:center;gap:8px}form .midnigh
 .overview-metrics .daily-goal-title{align-self:start}
 .overview-metrics .metric strong{font-size:24px;letter-spacing:0;margin:5px 0 0}
 .overview-metrics .metric small{display:block;margin-top:4px}
-.pomodoro-metric-count,.calendar-pomodoro-count{color:#ff7868}
+.pomodoro-metric-count,.calendar-pomodoro-count,.pomodoro-record-tag{color:#ff7868}
+.pomodoro-record-tag{display:inline-block;margin-inline-end:4px;padding:2px 6px;border-radius:6px;background:#ff78681a;font-size:11px;font-weight:600;line-height:1.4;white-space:nowrap}
 button.pomodoro-metric{min-width:0;color:inherit;text-align:start}
 button.pomodoro-metric:is(:hover,:focus-visible){border-color:#7664a8}
 .pomodoro-history-date,.pomodoro-history-empty{margin:0;color:#a9b6cc;font-size:13px}
@@ -100,8 +101,18 @@ button.pomodoro-metric:is(:hover,:focus-visible){border-color:#7664a8}
 .overview-activity-details{display:grid;gap:22px;padding-top:10px}
 .overview-activity-details:has(.overview-distribution){grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
 .overview-activity-list{min-width:0}
-.overview-activity-list>.record:first-child{border-top:0}
+.overview-activity-list>.record:first-child,
+.overview-activity-list>.activity-record-group:first-child>summary{border-top:0}
 .overview-activity-list .record-main{overflow-wrap:anywhere}
+.overview-activity-actions{display:flex;align-items:center;gap:8px;color:#8b99b0;font-size:12px}
+.app .overview-activity-actions>.secondary{min-height:32px;padding:5px 9px;white-space:nowrap}
+.overview-activity-actions>.secondary[aria-pressed=true]{border-color:#9077c6;background:#312748;color:#e2d6ff}
+.activity-record-group>summary{list-style:none;cursor:pointer}
+.activity-record-group>summary::-webkit-details-marker{display:none}
+.activity-record-group>summary>svg{flex-shrink:0;color:#8b99b0}
+.activity-record-group[open]>summary>svg{transform:rotate(180deg)}
+.activity-record-group-meta{display:block;color:#8b99b0;font-size:12px}
+.activity-record-group-items{margin-left:12px;padding-left:12px;border-left:1px solid #27334a}
 .overview-distribution{min-width:0;padding-inline-start:22px;border-inline-start:1px solid #27334a}
 .overview-distribution h3{margin:0;font-size:13px;font-weight:600;color:#c8d2e3}
 .overview-distribution-toggle{display:none}
