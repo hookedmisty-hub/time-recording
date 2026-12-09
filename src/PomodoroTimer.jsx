@@ -13,7 +13,6 @@ const Tomato=createLucideIcon('Tomato',[
 const PULSE_DURATION_MS=220
 const REST_END_DISPLAY_MS=330
 const SINGLE_BEAT=[0]
-const TAB_GOAL_WINDOW=8
 const TAB_GOAL_STEP_MS=850
 const tabGoalSegmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter():null
 const pomodoroStore=createPomodoroStore()
@@ -259,11 +258,10 @@ export default function PomodoroTimer({available,categories,recordFocus}){
   Array.from(tabGoalSegmenter.segment(timer.goal),item=>item.segment):Array.from(timer.goal),[timer.goal])
  let tabPhase=POMODORO_PHASES[timer.phase].label
  if(running&&timer.phase==='focus'&&tabGoal.length){
-  const loop=[...tabGoal,'　']
+  const loop=[...tabGoal,' ']
   const elapsed=Math.max(0,now-(timer.deadline-timer.remainingMs))
   const offset=Math.floor(elapsed/TAB_GOAL_STEP_MS)%loop.length
-  const width=Math.min(TAB_GOAL_WINDOW,loop.length)
-  tabPhase=[...loop,...loop].slice(offset,offset+width).join('')
+  tabPhase=[...loop.slice(offset),...loop.slice(0,offset)].join('').trimEnd()
  }
  const tabStatus=running?`${clock} · ${tabPhase}`:pending?`${confirmClock} · 待确认`:null
  useEffect(()=>{
