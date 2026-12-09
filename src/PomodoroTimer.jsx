@@ -269,7 +269,7 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  useEffect(()=>{
   if(!tabStatus)return
   const previous=document.title
-  document.title=`${tabStatus} · ${previous}`
+  document.title=tabStatus
   return ()=>{document.title=previous}
  },[tabStatus])
 
