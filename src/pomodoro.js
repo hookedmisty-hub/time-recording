@@ -34,17 +34,18 @@ function focusDetail({startedAt,finishedAt},status,end=finishedAt){
 }
 
 function endFocusAttempt(timer,next,status,now){
+ const ended={...next,previousGoal:timer.goal}
  const window=focusWindow(timer)
  const {id,finishedAt,startedAt}=window
  const end=Math.min(now,finishedAt)
- if(status==='abandoned'&&end-(startedAt??finishedAt-duration('focus'))<=MIN_ABANDONED_FOCUS_MS)return next
- return {...next,lastFocusAttempt:{id,...focusDetail(window,status,end)}}
+ if(status==='abandoned'&&end-(startedAt??finishedAt-duration('focus'))<=MIN_ABANDONED_FOCUS_MS)return ended
+ return {...ended,lastFocusAttempt:{id,...focusDetail(window,status,end)}}
 }
 
 const expiredFocus=timer=>endFocusAttempt(timer,{...discardFocus(timer),lastFinished:'expired'},'unconfirmed',focusWindow(timer).finishedAt)
 
 export function initialPomodoro(){
- return freshPhase({completed:0,focusStreak:0,completedFocusId:null,goal:'',categoryId:''},'focus')
+ return freshPhase({completed:0,focusStreak:0,completedFocusId:null,goal:'',previousGoal:'',categoryId:''},'focus')
 }
 
 export const pomodoroRemaining=(timer,now)=>timer.deadline===null?timer.remainingMs:Math.max(0,timer.deadline-now)
@@ -92,8 +93,9 @@ export function readPomodoro(value){
   focusId:value.phase==='focus'&&value.deadline!==null?`previous-${value.deadline}-${value.remainingMs}`:null,
  }
  const goal=cleanGoal(timer.goal)
+ const previousGoal=cleanGoal(timer.previousGoal)
  const categoryId=typeof timer.categoryId==='string'?timer.categoryId:''
- if(timer.goal!==goal||timer.categoryId!==categoryId)timer={...timer,goal,categoryId}
+ if(timer.goal!==goal||timer.previousGoal!==previousGoal||timer.categoryId!==categoryId)timer={...timer,goal,previousGoal,categoryId}
  if(!hasStreak){
   timer={...timer,focusStreak:0}
   if(timer.phase==='longBreak'&&timer.deadline===null){

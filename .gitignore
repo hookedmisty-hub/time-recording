@@ -30,3 +30,6 @@ time-recording-*.json
 *.zip
 .env
 .env.*
+
+# Local-only test scripts and fixtures
+/.local-tests/

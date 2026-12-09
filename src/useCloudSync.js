@@ -1,6 +1,6 @@
 import {rememberDeviceUnlock,restoreRememberedUnlock,forgetDeviceUnlock,clearDeviceUnlocks} from './deviceUnlock.js'
 import {useEffect,useRef,useState} from 'react'
-import {cloudClient,accountClient} from './cloudClient.js'
+import {cloudClient,accountClient,isPasswordRecovery,finishPasswordRecovery} from './cloudClient.js'
 import {readJournal,writeJournal} from './syncTransport.js'
 import {clone,mergeJournal,same,validateJournal,directionPlan} from './syncModel.js'
 import {isTimedRecord} from './timedRecords.js'
@@ -18,6 +18,7 @@ export function useCloudSync(snapshot,onApply,onTimedRecords){
  const current=useRef(snapshot),apply=useRef(onApply),running=useRef(false),epoch=useRef(0),pending=useRef(false)
  current.current=snapshot;apply.current=onApply
  const [session,setSession]=useState(null),[meta,setMeta]=useState(load),[busy,setBusy]=useState(false)
+ const [passwordRecovery,setPasswordRecovery]=useState(false)
  const [status,setStatus]=useState('尚未启用双向同步'),[error,setError]=useState(''),[preview,setPreview]=useState(null)
  const unlocked=useRef(null),cipherCache=useRef(null)
  const [security,setSecurity]=useState({ready:false,locked:null,recoveryCode:'',saved:false})
@@ -52,14 +53,27 @@ export function useCloudSync(snapshot,onApply,onTimedRecords){
  useEffect(()=>{
   let active=true
   const invalidate=()=>{epoch.current++}
-  cloudClient.auth.getSession().then(({data,error})=>{if(active){if(error)setError(error.message);setSession(data.session)}})
+  cloudClient.auth.getSession().then(({data,error})=>{if(active){
+   if(error)setError(error.message)
+   setSession(data.session)
+   setPasswordRecovery(isPasswordRecovery(data.session))
+  }})
   const {data}=cloudClient.auth.onAuthStateChange((_event,next)=>{
    if(_event==='SIGNED_OUT'&&(sessionRef.current?.user.id||metaRef.current?.userId)&&!loggingOut.current){clearRef.current(shouldClearOnLogout(window.localStorage));return}
    if(sessionRef.current?.user.id!==next?.user.id){setRemembered(false);cipherCache.current=null;epoch.current++;pending.current=false;forgetEncryption(unlocked.current);unlocked.current=null;setSecurity({ready:false,locked:null,recoveryCode:'',saved:false});setPreview(null);setStatus('账号已变化，请确认同步设置')}
-   sessionRef.current=next;setSession(next)
+   sessionRef.current=next;setSession(next);setPasswordRecovery(isPasswordRecovery(next))
   })
   return()=>{active=false;invalidate();data.subscription.unsubscribe()}
  },[])
+ const resetLoginPassword=async password=>{
+  const {data,error}=await cloudClient.auth.getSession()
+  if(error)throw error
+  if(!isPasswordRecovery(data.session))throw new Error('重置链接已失效，请重新申请。')
+  const result=await cloudClient.auth.updateUser({password})
+  if(result.error)throw result.error
+  finishPasswordRecovery()
+  setPasswordRecovery(false)
+ }
  const credentials=async()=>{
   if(loggingOut.current)throw new Error('正在退出登录。')
   if(external.current)throw new Error('另一个标签页修改了本地账本，请刷新此页后继续。')
@@ -314,7 +328,7 @@ export function useCloudSync(snapshot,onApply,onTimedRecords){
  // The polling callbacks use refs so they always read the latest local data.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[session?.user.id,meta?.enabled,meta?.userId])
- return {session,busy,status,error,setError,preview,setPreview,makePlan,confirm,choose,setMode,pause,logout,clearLocalData,meta,security,setSecurity,setup,unlock,lock,changePassphrase,externalChange,localUpdatedAt,
+ return {session,busy,status,error,setError,preview,setPreview,makePlan,confirm,choose,setMode,pause,logout,clearLocalData,meta,security,setSecurity,setup,unlock,lock,changePassphrase,passwordRecovery,resetLoginPassword,externalChange,localUpdatedAt,
   hasUnsyncedChanges:session&&(!meta?.base||!same(snapshot,meta.base)),
   remembered,setRememberDevice,confirmRecoverySaved,
   enabled:meta?.enabled&&meta?.userId===session?.user.id,

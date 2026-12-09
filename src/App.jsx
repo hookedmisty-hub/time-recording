@@ -5,6 +5,7 @@ import PlanLog from './PlanLog.jsx'
 import Checkins from './Checkins.jsx'
 import RoutineTrend from './RoutineTrend.jsx'
 import CategoryTrend from './CategoryTrend.jsx'
+import CategoryDurationTrend, {CategoryDurationPicker} from './CategoryDurationTrend.jsx'
 import EditableSubtitle from './EditableSubtitle.jsx'
 import {PREFERENCES_KEY,loadPreferences,validatePreferences,DEFAULT_SUBTITLE} from './preferences.js'
 import TemporalInput, {withStartTime} from './TemporalInput.jsx'
@@ -15,6 +16,7 @@ import './App.css'
 import CategoryManager from './CategoryManager.jsx'
 import ProjectManager from './ProjectManager.jsx'
 import CloudAccount from './CloudAccount.jsx'
+import {authLinkExpired} from './cloudClient.js'
 import {useCloudSync} from './useCloudSync.js'
 import DeliverableEditor from './DeliverableEditor.jsx'
 import ProjectStats from './ProjectStats.jsx'
@@ -124,6 +126,11 @@ function App(){
   const savePlans=plans=>{const next=validatePreferences({...preferences,plans});localStorage.setItem(PREFERENCES_KEY,JSON.stringify(next));setPreferences(next)}
   const saveCheckins=checkins=>{const next=validatePreferences({...preferences,checkins});localStorage.setItem(PREFERENCES_KEY,JSON.stringify(next));setPreferences(next)}
   const saveRoutineSettings=routine=>{const next=validatePreferences({...preferences,routine});localStorage.setItem(PREFERENCES_KEY,JSON.stringify(next));setPreferences(next)}
+  const saveDurationCategories=durationCategoryIds=>{
+    const next=validatePreferences({...preferences,durationCategoryIds})
+    localStorage.setItem(PREFERENCES_KEY,JSON.stringify(next))
+    setPreferences(next)
+  }
   const [todos,setTodos]=useState(loadTodos)
   const saveTodos=items=>{const next={...todos,[date]:items};localStorage.setItem(TODO_KEY,JSON.stringify(next));setTodos(next)}
   const [goals,setGoals]=useState(()=>loadJSON(GOAL_KEY,{}))
@@ -171,7 +178,7 @@ function App(){
   const deliveryProjects=projects.filter(p=>p.id!==UNASSIGNED_PROJECT&&(!deliveryProjectId||p.id===deliveryProjectId)&&
     (!p.archived||p.id===deliveryProjectId||deliverables.some(item=>item.projectId===p.id)))
   const journalPreferences=useMemo(()=>pomodoroHistory?.archive?{...preferences,pomodoroHistory:pomodoroHistory.archive}:preferences,[preferences,pomodoroHistory])
-  const cloudSnapshot=useMemo(()=>({records,categories,projects,deliverables,goals,todos,rewards,...(journalPreferences.subtitle!==DEFAULT_SUBTITLE||journalPreferences.routine||journalPreferences.checkins||journalPreferences.plans||journalPreferences.calendarEvents||journalPreferences.pomodoroHistory?{preferences:journalPreferences}:{})}),[records,categories,projects,deliverables,goals,todos,rewards,journalPreferences])
+  const cloudSnapshot=useMemo(()=>({records,categories,projects,deliverables,goals,todos,rewards,...(journalPreferences.subtitle!==DEFAULT_SUBTITLE||journalPreferences.routine||journalPreferences.checkins||journalPreferences.plans||journalPreferences.calendarEvents||journalPreferences.durationCategoryIds?.length||journalPreferences.pomodoroHistory?{preferences:journalPreferences}:{})}),[records,categories,projects,deliverables,goals,todos,rewards,journalPreferences])
   const cloudSync=useCloudSync(cloudSnapshot,next=>{
     const {pomodoroHistory:archive,...nextPreferences}=next.preferences||{subtitle:DEFAULT_SUBTITLE}
     const entries=[[KEY,next.records],[CATEGORY_KEY,next.categories],[PROJECT_KEY,next.projects],[DELIVERABLE_KEY,next.deliverables],[GOAL_KEY,next.goals],[TODO_KEY,next.todos],[REWARD_KEY,next.rewards],[PREFERENCES_KEY,nextPreferences]]
@@ -181,7 +188,9 @@ function App(){
     setRecords(next.records);setCategories(next.categories);setProjects(next.projects);setDeliverables(next.deliverables)
     setPreferences(nextPreferences);setGoals(next.goals);setTodos(next.todos);setRewards(next.rewards);setGoalRevision(n=>n+1)
   },setRecords)
-  const [showAccount,setShowAccount]=useState(false)
+  const [showAccount,setShowAccount]=useState(authLinkExpired)
+  const [expiredLink,setExpiredLink]=useState(authLinkExpired)
+  useEffect(()=>{if(cloudSync.passwordRecovery)setShowAccount(true)},[cloudSync.passwordRecovery])
   const [showGuide,setShowGuide]=useState(false)
   const [showRewardRules,setShowRewardRules]=useState(false)
   const [managementOpen,setManagementOpen]=useState(false)
@@ -280,6 +289,7 @@ function App(){
     {id:'example-study',title:'阅读与整理笔记',date:today,start:'10:15',end:'10:45',category:'学习成长'},
     {id:'example-walk',title:'午间散步',date:today,start:'12:30',end:'13:00',category:'健康运动'},
   ]
+  const durationCategories=categories.filter(category=>preferences.durationCategoryIds?.includes(category.id))
   const chartRecords=showExamples?examples:records
   const chartCategories=showExamples?includeCategories(categories,examples):categories
   const daily=useMemo(()=>segmentsForDay(records,date,categories),[records,date,categories])
@@ -417,7 +427,7 @@ function App(){
    </div>
   </header>
   <input type="file" accept="audio/*,.aif,.aiff,.m4a,.opus,.oga,.flac" hidden aria-label="选择正念音频" ref={mindfulness.picker} onChange={mindfulness.saveFile}/>
-  {showAccount&&<CloudAccount sync={cloudSync} onClose={()=>setShowAccount(false)}/>}
+  {showAccount&&<CloudAccount sync={cloudSync} expiredLink={expiredLink} onClose={()=>{setShowAccount(false);setExpiredLink(false)}}/>}
   {cloudSync.externalChange&&<div className="overlay" style={{zIndex:1000}}><section className="modal" role="alertdialog" aria-label="另一标签页已更新账本"><h2>另一标签页已更新账本</h2><p>请刷新此页载入最新内容，避免旧页面覆盖新数据。尚未保存的表单输入会在刷新后丢失。</p><button className="primary" onClick={()=>window.location.reload()}>刷新并载入最新账本</button></section></div>}
   {showGuide&&<div className="overlay" onClick={e=>{if(e.target===e.currentTarget)setShowGuide(false)}}><section className="modal category-modal guide" role="dialog" aria-modal="true" aria-labelledby="guide-title" onKeyDown={e=>{if(e.key==='Escape')setShowGuide(false)}}>
     <div className="modal-header"><h2 id="guide-title">使用指南</h2><button autoFocus className="close" aria-label="关闭使用指南" onClick={()=>setShowGuide(false)}>✕</button></div>
@@ -515,7 +525,13 @@ function App(){
    </div>
    <PlanLog openRequest={calendarPlanRequest} onRequestHandled={()=>setCalendarPlanRequest(null)} date={date} today={today} plans={preferences.plans} records={records} daily={daily} categories={categories} projects={projects} deliverables={deliverables} onChange={savePlans} onLogTasks={saveLogTasks} onLog={prefill=>openNew(prefill,true)} onEditLog={r=>edit(r,true)} recordEditor={showForm&&inlineRecord?compactRecordEditor:null} recordAnchor={showForm&&inlineRecord?inlineAnchor:null} onDismissRecord={dismissRecord}/>
   </>}
-  {tab==='stats'&&<><div className="topline overview-date-toolbar">{datePicker}</div>{showExamples&&<p className="import-help">示例预览。添加或导入自己的记录后，图表会显示真实数据。</p>}<div className="grid"><CategoryTrend records={chartRecords} categories={chartCategories} date={date} segmentsForDay={segmentsForDay}/><section className="card"><div className="card-title"><h2>所选日期的分类分布</h2></div>{categoryData.length?<><div className="donut"><ResponsiveContainer width="100%" height={245}><PieChart><Pie data={categoryData} dataKey="value" nameKey="name" innerRadius={65} outerRadius={95}>{categoryData.map(x=><Cell key={x.name} fill={x.color}/>)}</Pie><Tooltip contentStyle={{backgroundColor:"rgba(20, 28, 45, .91)",border:"1px solid rgba(150, 165, 195, .32)",borderRadius:10,boxShadow:"0 6px 18px #0004",backdropFilter:"blur(6px)",color:"#e8ecf5"}} labelStyle={{color:"#e8ecf5"}} formatter={v=>pretty(v)}/></PieChart></ResponsiveContainer></div><div className="legend">{categoryData.map(x=><div key={x.name}><span className="dot" style={{background:x.color}}/>{x.name}<b>{pretty(x.value)}</b></div>)}</div></>:<div className="empty">该日期暂无数据</div>}</section></div><div className="grid routine-grid"><RoutineTrend type="sleep" records={records} categories={categories} date={date} settings={preferences.routine} onSettingsChange={saveRoutineSettings}/><RoutineTrend type="work" records={records} categories={categories} goals={goals} date={date} settings={preferences.routine} onSettingsChange={saveRoutineSettings}/></div><ProjectStats records={chartRecords} categories={chartCategories} projects={projects} date={date}/></>}
+  {tab==='stats'&&<><div className="topline overview-date-toolbar statistics-toolbar">
+    <CategoryDurationPicker categories={categories} selected={durationCategories} onChange={saveDurationCategories}/>
+    {datePicker}
+   </div>{showExamples&&<p className="import-help">示例预览。添加或导入自己的记录后，图表会显示真实数据。</p>}<div className="grid"><CategoryTrend records={chartRecords} categories={chartCategories} date={date} segmentsForDay={segmentsForDay}/><section className="card"><div className="card-title"><h2>所选日期的分类分布</h2></div>{categoryData.length?<><div className="donut"><ResponsiveContainer width="100%" height={245}><PieChart><Pie data={categoryData} dataKey="value" nameKey="name" innerRadius={65} outerRadius={95}>{categoryData.map(x=><Cell key={x.name} fill={x.color}/>)}</Pie><Tooltip contentStyle={{backgroundColor:"rgba(20, 28, 45, .91)",border:"1px solid rgba(150, 165, 195, .32)",borderRadius:10,boxShadow:"0 6px 18px #0004",backdropFilter:"blur(6px)",color:"#e8ecf5"}} labelStyle={{color:"#e8ecf5"}} formatter={v=>pretty(v)}/></PieChart></ResponsiveContainer></div><div className="legend">{categoryData.map(x=><div key={x.name}><span className="dot" style={{background:x.color}}/>{x.name}<b>{pretty(x.value)}</b></div>)}</div></>:<div className="empty">该日期暂无数据</div>}</section></div><div className="grid routine-grid"><RoutineTrend type="sleep" records={records} categories={categories} date={date} settings={preferences.routine} onSettingsChange={saveRoutineSettings}/><RoutineTrend type="work" records={records} categories={categories} goals={goals} date={date} settings={preferences.routine} onSettingsChange={saveRoutineSettings}/>
+    {durationCategories.map(category=><CategoryDurationTrend key={category.id} category={category} records={records}
+      categories={categories} date={date} segmentsForDay={segmentsForDay}/>)}
+   </div><ProjectStats records={chartRecords} categories={chartCategories} projects={projects} date={date}/></>}
   {tab==='deliverables'&&<>
     {deliveryProjectId&&<button className="secondary" onClick={()=>setDeliveryProjectId(null)}>查看所有项目</button>}
     <p className="import-help">按项目管理交付项。截止时间、阶段成果和完成时间按本机时区显示。</p>

@@ -2,12 +2,16 @@ import {useRef,useState} from 'react'
 import {cloudClient as client} from './cloudClient.js'
 import EncryptionControls from './EncryptionControls.jsx'
 
-export default function CloudAccount({onClose,sync}){
+export default function CloudAccount({onClose,sync,expiredLink}){
  const {session,busy,preview,status,error,setError}=sync
  const [email,setEmail]=useState('')
  const [password,setPassword]=useState('')
  const [authBusy,setAuthBusy]=useState(false)
  const [message,setMessage]=useState('')
+ const [forgotPassword,setForgotPassword]=useState(false)
+ const [newPassword,setNewPassword]=useState('')
+ const [passwordConfirmation,setPasswordConfirmation]=useState('')
+ const [passwordError,setPasswordError]=useState(expiredLink?'邮件链接已失效，请重新申请。':'')
  const [showLogout,setShowLogout]=useState(false)
  const clearDataDialog=useRef(null)
  const formatTime=value=>value?new Date(value).toLocaleString(undefined,{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'未知（尚未记录）'
@@ -24,6 +28,32 @@ export default function CloudAccount({onClose,sync}){
   setConfirmError('');sync.confirm()
  }
  const userId=session?.user.id
+ const openForgotPassword=()=>{
+  setPassword('');setPasswordError('');setMessage('');setError('');setForgotPassword(true)
+ }
+ const sendResetLink=async event=>{
+  event.preventDefault()
+  setAuthBusy(true);setPasswordError('');setMessage('')
+  try{
+   const redirectTo=new URL(import.meta.env.BASE_URL,window.location.origin).href
+   const {error}=await client.auth.resetPasswordForEmail(email.trim(),{redirectTo})
+   if(error&&error.code!=='user_not_found')throw error
+   setMessage('如果该邮箱已注册，你会收到密码重置邮件。请查收邮件。')
+  }catch(err){
+   setPasswordError(err.status===429?'发送太频繁，请稍后再试。':'暂时无法发送重置邮件，请稍后重试。')
+  }finally{setAuthBusy(false)}
+ }
+ const resetPassword=async event=>{
+  event.preventDefault()
+  setPasswordError('');setMessage('')
+  if(newPassword!==passwordConfirmation){setPasswordError('两次输入的密码不一致。');return}
+  setAuthBusy(true)
+  try{
+   await sync.resetLoginPassword(newPassword)
+   setNewPassword('');setPasswordConfirmation('');setMessage('登录密码已更新。')
+  }catch(err){setPasswordError(err.message)}
+  finally{setAuthBusy(false)}
+ }
  const authenticate=async(event)=>{
   event.preventDefault()
   setAuthBusy(true);setError('');setMessage('')
@@ -39,8 +69,13 @@ export default function CloudAccount({onClose,sync}){
   finally{setAuthBusy(false)}
  }
  return <div className="overlay"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="account-title" inert={showLogout} aria-hidden={showLogout||undefined}>
-  <div className="modal-header"><h2 id="account-title">账号同步</h2><button className="close" disabled={busy||authBusy} onClick={onClose} aria-label="关闭账号设置">✕</button></div>
-  {session?<>
+  <div className="modal-header"><h2 id="account-title">{sync.passwordRecovery?'重置登录密码':forgotPassword&&!session?'忘记密码':'账号同步'}</h2><button className="close" disabled={busy||authBusy} onClick={onClose} aria-label="关闭账号设置">✕</button></div>
+  {sync.passwordRecovery?<form onSubmit={resetPassword}>
+   <p className="import-help">为 {session?.user.email} 设置新的登录密码。</p>
+   <label>新密码<input type="password" autoComplete="new-password" minLength={6} required value={newPassword} onChange={e=>setNewPassword(e.target.value)}/></label>
+   <label>确认新密码<input type="password" autoComplete="new-password" minLength={6} required value={passwordConfirmation} onChange={e=>setPasswordConfirmation(e.target.value)}/></label>
+   <div className="actions"><button type="submit" className="primary" disabled={authBusy}>{authBusy?'正在保存…':'保存新密码'}</button></div>
+  </form>:session?<>
    <p>已登录 {session.user.email}</p>
    <p role="status">{status}</p>
    <EncryptionControls sync={sync}/>
@@ -81,10 +116,17 @@ export default function CloudAccount({onClose,sync}){
     {error&&<p className="form-error" role="alert">{error}</p>}
     <div className="backup-actions"><button className="primary" disabled={busy||authBusy||!preview.journal} aria-describedby={blockedReason?'sync-confirm-help':undefined} onClick={confirmSync}>{busy?'正在处理…':preview.identical?'启用加密同步':`确认${modeLabel[preview.mode]}`}</button><button className="secondary" disabled={busy||authBusy} onClick={sync.cancel}>取消并暂停</button></div>
    </section>}
-  </>:<form onSubmit={authenticate}>
+  </>:forgotPassword?<form onSubmit={sendResetLink}>
+   <label>注册邮箱<input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label>
+   <div className="actions">
+    <button type="button" className="secondary" disabled={authBusy} onClick={()=>{setForgotPassword(false);setPasswordError('');setMessage('')}}>返回登录</button>
+    <button type="submit" className="primary" disabled={authBusy}>{authBusy?'正在发送…':'发送重置邮件'}</button>
+   </div>
+  </form>:<form onSubmit={authenticate}>
    <p className="import-help">使用邮箱注册时间账本账号。该账号用于在各设备访问自己的数据。</p>
    <label>邮箱<input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label>
    <label>密码<input type="password" autoComplete="current-password" minLength={6} required value={password} onChange={e=>setPassword(e.target.value)}/></label>
+   <div><button type="button" className="guide-link" disabled={busy||authBusy} onClick={openForgotPassword}>忘记密码？</button></div>
    <div className="actions">
     <button className="secondary" type="button" disabled={busy||authBusy} onClick={()=>{setError('');clearDataDialog.current.showModal()}}>清空数据</button>
     <button className="secondary" type="submit" value="register" disabled={busy||authBusy}>注册账号</button>
@@ -92,6 +134,7 @@ export default function CloudAccount({onClose,sync}){
    </div>
   </form>}
   {message&&<p role="status">{message}</p>}
+  {passwordError&&<p className="form-error" role="alert">{passwordError}</p>}
   {error&&<p className="form-error" role="alert">{error}</p>}
  </section>
  <dialog ref={clearDataDialog} className="modal account-clear-confirm" role="alertdialog"

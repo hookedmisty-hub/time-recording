@@ -432,7 +432,9 @@ button.pomodoro-metric:is(:hover,:focus-visible){border-color:#7664a8}
 .pomodoro-phases>button:disabled{cursor:default}
 .pomodoro-phases>button:disabled:not([aria-pressed="true"]){opacity:.45}
 .pomodoro-goal{display:grid;gap:6px;margin-top:14px}
-.pomodoro-dialog .pomodoro-goal>label{font-size:12px;line-height:1.4}
+.pomodoro-dialog :is(.pomodoro-goal>label,.pomodoro-goal-heading>label){font-size:12px;line-height:1.4}
+.pomodoro-goal-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pomodoro-goal-heading .secondary{--action-button-font-size:12px;min-height:28px;padding:3px 8px}
 .pomodoro-goal-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
 #pomodoro-focus-goal,#pomodoro-focus-category{min-width:0;padding:8px 10px;font-size:13px;font-weight:500;line-height:1.4}
 .app .pomodoro-goal-controls .secondary{min-height:34px;padding:6px 10px;font-size:12px;font-weight:600;line-height:1.4}
@@ -522,6 +524,10 @@ button.pomodoro-metric:is(:hover,:focus-visible){border-color:#7664a8}
 .trend-chart{margin-top:12px}
 
 .routine-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:22px}
+.category-duration-trend:last-child:nth-child(odd){grid-column:1/-1}
+.category-duration-unit{height:30px;flex-shrink:0;padding:0 7px;border:1px solid #34435d;border-radius:7px;background:#192336;color:#dce5f4;font-size:12px;color-scheme:dark}
+.statistics-toolbar{gap:8px;flex-wrap:wrap}
+.category-duration-picker .trend-category-menu{min-width:100%;width:max-content;max-width:min(260px,calc(100vw - 70px))}
 .routine-mode{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#a8b4ca;margin-top:12px}
 .routine-mode select{min-width:0;max-width:100%;background:#192336;color:#dce5f4;border:1px solid #34435d;border-radius:8px;padding:7px;font:inherit}
 @media(max-width:1000px){.routine-grid{grid-template-columns:1fr}}

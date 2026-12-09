@@ -320,7 +320,13 @@ export default function PomodoroTimer({available,categories,recordFocus}){
     event.preventDefault()
     if(goalChanged)dispatch({type:'setGoal',goal,categoryId:running?undefined:categoryId})
    }}>
-    <label htmlFor="pomodoro-focus-goal">本轮专注目标</label>
+    <div className="pomodoro-goal-heading">
+     <label htmlFor="pomodoro-focus-goal">本轮专注目标</label>
+     <button type="button" className="secondary" disabled={!timer.previousGoal} onClick={()=>{
+      setGoalDraft({...draft,revision,text:timer.previousGoal})
+      dispatch({type:'setGoal',goal:timer.previousGoal,categoryId:running?undefined:categoryId})
+     }}>沿用上一轮</button>
+    </div>
     <div className="pomodoro-goal-controls">
      <input id="pomodoro-focus-goal" value={goal} maxLength={POMODORO_GOAL_LIMIT}
       placeholder="例如：写完报告提纲" onChange={event=>setGoalDraft({...draft,revision,text:event.target.value})}/>
