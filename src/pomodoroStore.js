@@ -106,7 +106,7 @@ export function createPomodoroStore({local=availableStorage('localStorage'),sess
    let timer=applies?updatePomodoro(current.timer,action,now):settlePomodoro(current.timer,now)
    if(recordFocus&&timer.completedFocusId!==current.timer.completedFocusId){
     const focus=settlePomodoro(current.timer,now)
-    timer={...timer,recordResult:recordFocus(focus.pendingFocus,focus.goal,focus.categoryId)}
+    timer={...timer,recordResult:recordFocus({...focus.pendingFocus,confirmedAt:timer.completedFocusAt},focus.goal,focus.categoryId)}
    }
    let run=current.run
    if(applies&&timer!==current.timer){

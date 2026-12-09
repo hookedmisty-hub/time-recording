@@ -11,7 +11,7 @@ export function addPomodoroRecords(records,categories,focus,goal,categoryId){
  const startedAt=Number.isFinite(focus.startedAt)?Math.max(earliest,focus.startedAt):earliest
  const title=goal?`${POMODORO_FOCUS_TITLE_PREFIX}：${goal}`:'番茄计时'
  return addTimedRecords(records,{id:POMODORO_RECORD_PREFIX+focus.id,title,
-  category,startedAt,finishedAt:focus.finishedAt})
+  category,startedAt,finishedAt:focus.confirmedAt??focus.finishedAt})
 }
 
 // Group the selected day's chronological segments without changing recorded time.

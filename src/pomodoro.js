@@ -37,7 +37,7 @@ function endFocusAttempt(timer,next,status,now){
  const ended={...next,previousGoal:timer.goal}
  const window=focusWindow(timer)
  const {id,finishedAt,startedAt}=window
- const end=Math.min(now,finishedAt)
+ const end=status==='confirmed'?now:Math.min(now,finishedAt)
  if(status==='abandoned'&&end-(startedAt??finishedAt-duration('focus'))<=MIN_ABANDONED_FOCUS_MS)return ended
  return {...ended,lastFocusAttempt:{id,...focusDetail(window,status,end)}}
 }
@@ -133,7 +133,7 @@ export function updatePomodoro(timer,action,now){
   const longBreak=focusStreak>=FOCUS_ROUNDS_FOR_LONG_BREAK
   const phase=longBreak?'longBreak':'shortBreak'
   return endFocusAttempt(current,{...freshPhase(current,phase),completed,focusStreak,earnedLongBreak:longBreak,
-   completedFocusId:current.pendingFocus.id,completedFocusAt:current.pendingFocus.finishedAt,goal:'',categoryId:'',lastFinished:'focus'},'confirmed',now)
+   completedFocusId:current.pendingFocus.id,completedFocusAt:now,goal:'',categoryId:'',lastFinished:'focus'},'confirmed',now)
  }
  if(settled!==timer)return current
  switch(action.type){

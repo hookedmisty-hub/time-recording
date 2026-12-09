@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
+import {useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
 import {Check,createLucideIcon,Maximize,Minimize,RotateCcw,X} from 'lucide-react'
 import {readPomodoroHistory,summarizePomodoroHistory,listPomodoroAttempts,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt} from './pomodoro.js'
 import {duePomodoroCue,POMODORO_SOUND_GRACE_MS,POMODORO_WARNING_BEATS_MS} from './pomodoroAudio.js'
@@ -13,6 +13,9 @@ const Tomato=createLucideIcon('Tomato',[
 const PULSE_DURATION_MS=220
 const REST_END_DISPLAY_MS=330
 const SINGLE_BEAT=[0]
+const TAB_GOAL_WINDOW=8
+const TAB_GOAL_STEP_MS=850
+const tabGoalSegmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter():null
 const pomodoroStore=createPomodoroStore()
 let cachedHistory
 
@@ -252,7 +255,17 @@ export default function PomodoroTimer({available,categories,recordFocus}){
   if(abandonDialog.current.open&&((!pendingId&&!running)||abandonRun.current!==runId))abandonDialog.current.close()
  },[pendingId,running,runId])
 
- const tabStatus=running?`${clock} · ${POMODORO_PHASES[timer.phase].label}`:pending?`${confirmClock} · 待确认`:null
+ const tabGoal=useMemo(()=>tabGoalSegmenter?
+  Array.from(tabGoalSegmenter.segment(timer.goal),item=>item.segment):Array.from(timer.goal),[timer.goal])
+ let tabPhase=POMODORO_PHASES[timer.phase].label
+ if(running&&timer.phase==='focus'&&tabGoal.length){
+  const loop=[...tabGoal,'　']
+  const elapsed=Math.max(0,now-(timer.deadline-timer.remainingMs))
+  const offset=Math.floor(elapsed/TAB_GOAL_STEP_MS)%loop.length
+  const width=Math.min(TAB_GOAL_WINDOW,loop.length)
+  tabPhase=[...loop,...loop].slice(offset,offset+width).join('')
+ }
+ const tabStatus=running?`${clock} · ${tabPhase}`:pending?`${confirmClock} · 待确认`:null
  useEffect(()=>{
   if(!tabStatus)return
   const previous=document.title
