@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState,useSyncExternalStore} from 'react'
-import {createLucideIcon,Maximize,Minimize,X} from 'lucide-react'
+import {Check,createLucideIcon,Maximize,Minimize,RotateCcw,X} from 'lucide-react'
 import {readPomodoroHistory,summarizePomodoroHistory,listPomodoroAttempts,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt} from './pomodoro.js'
 import {duePomodoroCue,POMODORO_SOUND_GRACE_MS,POMODORO_WARNING_BEATS_MS} from './pomodoroAudio.js'
 import {createPomodoroStore,POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
@@ -320,17 +320,21 @@ export default function PomodoroTimer({available,categories,recordFocus}){
     event.preventDefault()
     if(goalChanged)dispatch({type:'setGoal',goal,categoryId:running?undefined:categoryId})
    }}>
-    <div className="pomodoro-goal-heading">
-     <label htmlFor="pomodoro-focus-goal">本轮专注目标</label>
-     <button type="button" className="secondary" disabled={!timer.previousGoal} onClick={()=>{
-      setGoalDraft({...draft,revision,text:timer.previousGoal})
-      dispatch({type:'setGoal',goal:timer.previousGoal,categoryId:running?undefined:categoryId})
-     }}>沿用上一轮</button>
-    </div>
+    <label htmlFor="pomodoro-focus-goal">本轮专注目标</label>
     <div className="pomodoro-goal-controls">
      <input id="pomodoro-focus-goal" value={goal} maxLength={POMODORO_GOAL_LIMIT}
       placeholder="例如：写完报告提纲" onChange={event=>setGoalDraft({...draft,revision,text:event.target.value})}/>
-     <button className="secondary" type="submit" disabled={!goalChanged}>保存</button>
+     <span className="pomodoro-goal-action" title="沿用上一轮">
+      <button type="button" className="secondary" aria-label="沿用上一轮" disabled={!timer.previousGoal} onClick={()=>{
+       setGoalDraft({...draft,revision,text:timer.previousGoal})
+       dispatch({type:'setGoal',goal:timer.previousGoal,categoryId:running?undefined:categoryId})
+      }}><RotateCcw size={16} aria-hidden="true"/></button>
+     </span>
+     <span className="pomodoro-goal-action" title="保存">
+      <button type="submit" className="secondary" aria-label="保存" disabled={!goalChanged}>
+       <Check size={17} aria-hidden="true"/>
+      </button>
+     </span>
     </div>
     {!running&&<label htmlFor="pomodoro-focus-category">记录分类
      <select id="pomodoro-focus-category" value={categoryId}
