@@ -11,7 +11,7 @@ import {PREFERENCES_KEY,loadPreferences,validatePreferences,DEFAULT_SUBTITLE} fr
 import TemporalInput, {withStartTime} from './TemporalInput.jsx'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
-import { BedDouble, BookOpen, Dumbbell, Utensils, Plus, Clock3, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Trash2, Pencil, Download, PiggyBank, Settings, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Columns3 } from 'lucide-react'
+import { BedDouble, BookOpen, BrushCleaning, Dumbbell, Gamepad2, Utensils, Plus, Clock3, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined, Trash2, Pencil, Download, PiggyBank, Settings, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Columns3 } from 'lucide-react'
 import './App.css'
 import CategoryManager from './CategoryManager.jsx'
 import ProjectManager from './ProjectManager.jsx'
@@ -45,8 +45,10 @@ const RECORD_PRESETS=[
   {title:'核心工作',kind:'core',Icon:BriefcaseBusiness},
   {title:'睡觉',categoryId:'休息睡眠',Icon:BedDouble},
   {title:'吃饭',categoryId:'生活事务',Icon:Utensils},
+  {title:'打游戏',categoryId:'娱乐社交',Icon:Gamepad2},
   {title:'运动',categoryId:'健康运动',Icon:Dumbbell},
   {title:'阅读',categoryId:'学习成长',Icon:BookOpen},
+  {title:'做家务',categoryId:'生活事务',Icon:BrushCleaning},
 ]
 const QUICK_GAP_PERIODS = [
   {label:'早晨',start:6*60,end:9*60},
