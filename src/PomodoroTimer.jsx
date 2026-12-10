@@ -1,9 +1,9 @@
 import {useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
-import {Check,createLucideIcon,Maximize,Minimize,RotateCcw,X} from 'lucide-react'
+import {BookOpen,BriefcaseBusiness,Check,ClipboardList,createLucideIcon,Maximize,Minimize,RotateCcw,X} from 'lucide-react'
 import {readPomodoroHistory,summarizePomodoroHistory,listPomodoroAttempts,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt} from './pomodoro.js'
 import {duePomodoroCue,POMODORO_SOUND_GRACE_MS,POMODORO_WARNING_BEATS_MS} from './pomodoroAudio.js'
 import {createPomodoroStore,POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
-import {isUncategorized} from './categories.js'
+import {isUncategorized,workCategory} from './categories.js'
 
 const Tomato=createLucideIcon('Tomato',[
  ['path',{d:'M8 7C5 6.8 2.5 9.4 2.5 13c0 4.4 4 7.5 9.5 7.5s9.5-3.1 9.5-7.5c0-3.6-2.5-6.2-5.5-6',key:'outline'}],
@@ -50,6 +50,25 @@ function countdownLabel(milliseconds){
  return `${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`
 }
 
+function isBackdropEvent(event){
+ if(event.target!==event.currentTarget)return false
+ const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect()
+ return event.clientX<left||event.clientX>=right||event.clientY<top||event.clientY>=bottom
+}
+
+function useBackdropDismiss(){
+ const startedOnBackdrop=useRef(false)
+ return {
+  onPointerDown:event=>{startedOnBackdrop.current=event.button===0&&isBackdropEvent(event)},
+  onPointerCancel:()=>{startedOnBackdrop.current=false},
+  onClick:event=>{
+   const shouldClose=startedOnBackdrop.current&&isBackdropEvent(event)
+   startedOnBackdrop.current=false
+   if(shouldClose)event.currentTarget.close()
+  },
+ }
+}
+
 export function usePomodoroHistory(){
  return useSyncExternalStore(subscribeHistory,getHistory)
 }
@@ -58,6 +77,7 @@ const attemptLabels={confirmed:'已确认',pending:'待确认',unconfirmed:'未�
 
 export function PomodoroMetric({date,today,history}){
  const dialog=useRef(null)
+ const backdropDismiss=useBackdropDismiss()
  const [open,setOpen]=useState(false)
  const {timer}=useSyncExternalStore(pomodoroStore.subscribe,pomodoroStore.getSnapshot)
  const count=history?.byDate[date]??0
@@ -71,7 +91,7 @@ export function PomodoroMetric({date,today,history}){
    <strong aria-live="polite">{!history?'—':<><span className="pomodoro-metric-count">{count}</span> 个</>}</strong>
    <small>{history?<>总共累计 <b className="pomodoro-metric-count">{history.total}</b> 个</>:'累计暂不可用'}</small>
   </button>
-  <dialog ref={dialog} className="modal pomodoro-dialog pomodoro-history-dialog" aria-labelledby="pomodoro-history-title"
+  <dialog ref={dialog} {...backdropDismiss} className="modal pomodoro-dialog pomodoro-history-dialog" aria-labelledby="pomodoro-history-title"
    onClose={()=>setOpen(false)}>
    <div className="modal-header">
     <h2 id="pomodoro-history-title">番茄明细</h2>
@@ -98,6 +118,7 @@ export function PomodoroMetric({date,today,history}){
 }
 
 export default function PomodoroTimer({available,categories,recordFocus}){
+ const backdropDismiss=useBackdropDismiss()
  const {timer,run,revision}=useSyncExternalStore(pomodoroStore.subscribe,pomodoroStore.getSnapshot)
  const [now,setNow]=useState(()=>Date.now())
  const [audioContext,setAudioContext]=useState(null)
@@ -290,6 +311,12 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  const selectedCategory=draft?.categoryId??timer.categoryId
  const categoryId=categories.some(item=>item.id===selectedCategory&&!isUncategorized(item))?selectedCategory:''
  const goalChanged=goal.trim()!==timer.goal||(!running&&categoryId!==timer.categoryId)
+ const chooseCategory=id=>setGoalDraft({...draft,revision,categoryId:id})
+ const categoryPresets=[
+  [workCategory(categories,'core'),BriefcaseBusiness],
+  [workCategory(categories,'research'),ClipboardList],
+  [categories.find(item=>item.id==='学习成长')??categories.find(item=>item.name==='学习成长'),BookOpen],
+ ]
 
  return <>
   <div ref={pageWarning} className={`pomodoro-screen-warning pomodoro-page-warning${steadyWarning?' is-warning':''}`} aria-hidden="true"/>
@@ -301,7 +328,7 @@ export default function PomodoroTimer({available,categories,recordFocus}){
     {pending&&<span className="pomodoro-trigger-time" aria-hidden="true">待确认 · {confirmClock}</span>}
     {status&&<span className="pomodoro-trigger-time">{status}</span>}
    </button>}
-  <dialog ref={dialog} className={`modal pomodoro-dialog${showFocusMode?' pomodoro-focus-mode':''}`}
+  <dialog ref={dialog} {...backdropDismiss} className={`modal pomodoro-dialog${showFocusMode?' pomodoro-focus-mode':''}`}
    aria-labelledby={showFocusMode?undefined:'pomodoro-title'} aria-label={showFocusMode?'专注模式':undefined}
    onClose={exitFocusMode} onCancel={event=>{if(showFocusMode){event.preventDefault();exitFocusMode()}}}>
    {showFocusMode?<div className="pomodoro-focus-display">
@@ -347,13 +374,20 @@ export default function PomodoroTimer({available,categories,recordFocus}){
       </button>
      </span>
     </div>
-    {!running&&<label htmlFor="pomodoro-focus-category">记录分类
-     <select id="pomodoro-focus-category" value={categoryId}
-      onChange={event=>setGoalDraft({...draft,revision,categoryId:event.target.value})}>
-      <option value="">未分类</option>
-      {categories.filter(item=>!isUncategorized(item)).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
-     </select>
-    </label>}
+    {!running&&<>
+     <label htmlFor="pomodoro-focus-category">记录分类</label>
+     <div className="pomodoro-category-controls">
+      <select id="pomodoro-focus-category" value={categoryId} onChange={event=>chooseCategory(event.target.value)}>
+       <option value="">未分类</option>
+       {categories.filter(item=>!isUncategorized(item)).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+      <div className="record-presets pomodoro-category-presets" role="group" aria-label="快捷选择分类">
+       {categoryPresets.map(([category,Icon])=>category&&<button key={category.id} type="button" className="secondary"
+        aria-label={category.name} title={category.name} aria-pressed={categoryId===category.id}
+        onClick={()=>chooseCategory(category.id)}><Icon size={17} aria-hidden="true"/></button>)}
+      </div>
+     </div>
+    </>}
    </form>}
    {pending&&timer.goal&&<div className="pomodoro-goal pomodoro-goal-readonly">
     <span>本轮专注目标</span><p>{timer.goal}</p>

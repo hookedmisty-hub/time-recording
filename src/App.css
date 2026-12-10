@@ -104,6 +104,8 @@ button.pomodoro-metric:is(:hover,:focus-visible){border-color:#7664a8}
 .overview-activity-list>.record:first-child,
 .overview-activity-list>.activity-record-group:first-child>summary{border-top:0}
 .overview-activity-list .record-main{overflow-wrap:anywhere}
+.record-presets{display:flex;flex-wrap:wrap;gap:8px}
+.app .record-presets>.secondary{display:grid;place-items:center;width:40px;height:40px;padding:0}
 .overview-activity-actions{display:flex;align-items:center;gap:8px;color:#8b99b0;font-size:12px}
 .app .overview-activity-actions>.secondary{min-height:32px;padding:5px 9px;white-space:nowrap}
 .overview-activity-actions>.secondary[aria-pressed=true]{border-color:#9077c6;background:#312748;color:#e2d6ff}
@@ -445,6 +447,10 @@ button.pomodoro-metric:is(:hover,:focus-visible){border-color:#7664a8}
 .pomodoro-goal{display:grid;gap:6px;margin-top:14px}
 .pomodoro-dialog .pomodoro-goal>label{font-size:12px;line-height:1.4}
 .pomodoro-goal-controls{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+.pomodoro-category-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.pomodoro-category-presets{gap:6px}
+.app .pomodoro-category-presets>.secondary{width:34px;height:auto;min-height:34px}
+.pomodoro-category-presets>.secondary[aria-pressed=true]{border-color:#9077c6;background:#312748;color:#e2d6ff}
 #pomodoro-focus-goal,#pomodoro-focus-category{min-width:0;padding:8px 10px;font-size:13px;font-weight:500;line-height:1.4}
 .pomodoro-goal-action{display:grid}
 .app .pomodoro-goal-action>.secondary{display:grid;place-items:center;width:36px;min-height:34px;padding:0}
