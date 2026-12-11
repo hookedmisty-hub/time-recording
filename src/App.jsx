@@ -45,11 +45,23 @@ const RECORD_PRESETS=[
   {title:'核心工作',kind:'core',Icon:BriefcaseBusiness},
   {title:'睡觉',categoryId:'休息睡眠',Icon:BedDouble},
   {title:'吃饭',categoryId:'生活事务',Icon:Utensils},
-  {title:'打游戏',categoryId:'娱乐社交',Icon:Gamepad2},
+  {title:'打游戏',categoryId:'娱乐社交',Icon:Gamepad2,showShortcut:false},
   {title:'运动',categoryId:'健康运动',Icon:Dumbbell},
   {title:'阅读',categoryId:'学习成长',Icon:BookOpen},
-  {title:'做家务',categoryId:'生活事务',Icon:BrushCleaning},
+  {title:'做家务',categoryId:'生活事务',Icon:BrushCleaning,showShortcut:false},
 ]
+
+function RecordPresetButtons({presets,onSelect,shortcut=false}){
+ if(!presets.length)return null
+ return <div className={shortcut?'record-presets header-record-presets':'record-presets'} role="group"
+  aria-label={shortcut?'快捷预设记录':'预设记录'}>
+  {presets.map(({title,prefill,Icon})=><button key={title} type="button" className="secondary"
+   aria-label={title} title={title} aria-haspopup={shortcut?'dialog':undefined} onClick={()=>onSelect(prefill)}>
+   <Icon size={18} aria-hidden="true"/>
+  </button>)}
+ </div>
+}
+
 const QUICK_GAP_PERIODS = [
   {label:'早晨',start:6*60,end:9*60},
   {label:'上午',start:9*60,end:12*60},
@@ -471,18 +483,17 @@ function App(){
   const recordPresets=RECORD_PRESETS.flatMap(({categoryId,kind='other',...preset})=>{
     const category=kind==='core'?coreCategory:
       categories.find(item=>item.id===categoryId)??categories.find(item=>item.name===categoryId)
-    return category?.kind===kind?[{...preset,category:category.name,coreMinutes:kind==='core'?'all':0}]:[]
+    if(category?.kind!==kind)return []
+    const prefill={suggestedTitle:preset.title,category:category.name,project:UNASSIGNED_PROJECT,deliverableId:'',coreMinutes:kind==='core'?'all':0}
+    return [{...preset,prefill}]
   })
   const recordEditor=(<div className="modal fixed-action-modal">
     <div className="modal-header"><h2>{editing?'编辑记录':'添加时间记录'}</h2><button className="close" onClick={()=>setShowForm(false)}>✕</button></div>
     <form onSubmit={save}><div className="modal-scroll-body"><label>活动名称<input autoFocus required={!form.suggestedTitle} placeholder={form.suggestedTitle||'例如：阅读文献或整理笔记'} value={form.title} onChange={e=>{setForm({...form,title:e.target.value});setError('')}}/></label>
-      {!editing&&recordPresets.length>0&&<div className="record-presets" role="group" aria-label="预设记录">
-        {recordPresets.map(({title,category,coreMinutes,Icon})=><button key={title} type="button" className="secondary"
-         aria-label={title} title={title} onClick={()=>{
-          setForm(current=>({...current,suggestedTitle:title,category,project:UNASSIGNED_PROJECT,deliverableId:'',coreMinutes}))
-          setError('')
-         }}><Icon size={18} aria-hidden="true"/></button>)}
-      </div>}
+      {!editing&&<RecordPresetButtons presets={recordPresets} onSelect={prefill=>{
+        setForm(current=>({...current,...prefill}))
+        setError('')
+      }}/>}
       <label>日期（活动开始的日期）<TemporalInput required type="date" value={form.date} onChange={e=>{setForm({...form,date:e.target.value});setError('')}}/></label>{recordTimeFields}<label className="midnight-option"><input type="checkbox" checked={form.end==='24:00'} onChange={e=>{setForm({...form,end:e.target.checked?'24:00':'00:00'});setError('')}}/>结束于当日 24:00（次日零点）</label><div className="duration-preview">自动计算时长：{form.start===form.end?'请设置不同的开始与结束时间':pretty(duration(form))} {form.end<form.start?' · 跨午夜，自动分配到两天':''}</div><label>分类<select value={form.category} onChange={e=>{const category=e.target.value;setForm({...form,category,coreMinutes:categoryInfo(category)?.kind==='core'?'':0,...(!isResearch(category)?{deliverableId:''}:{})});setError('')}}>{categories.map(c=><option key={c.id} value={c.name}>{c.name}</option>)}</select></label>{isResearch(form.category)&&<label>项目<select value={form.project||UNASSIGNED_PROJECT} onChange={e=>setForm({...form,project:e.target.value,deliverableId:''})}>{projects.filter(p=>!p.archived||p.name===originalProject).map(p=><option key={p.id} value={p.name}>{p.name}{p.archived?'（已归档）':''}</option>)}</select></label>}
  {isResearch(form.category)&&formDeliverables.length>0&&<label>交付项（可选）<select value={form.deliverableId||''} onChange={e=>setForm({...form,deliverableId:e.target.value})}>
   <option value="">仅记录到项目</option>{formDeliverables.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
@@ -520,6 +531,7 @@ function App(){
      {tab==='rewards'&&<button className="secondary" onClick={()=>setShowRewardRules(true)}>查看规则</button>}
      {!(tab==='history'&&historyView==='week')&&<button className="primary" onClick={()=>openNew()}><Plus size={18}/> 添加记录</button>}
     </div>
+    {tab==='today'&&<RecordPresetButtons presets={recordPresets.filter(preset=>preset.showShortcut!==false)} onSelect={openNew} shortcut/>}
     {mindfulness.message&&<p className="import-help" role="status">{mindfulness.message}</p>}
    </div>
   </header>

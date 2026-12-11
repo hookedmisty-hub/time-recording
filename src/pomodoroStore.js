@@ -103,7 +103,9 @@ export function createPomodoroStore({local=availableStorage('localStorage'),sess
    const applies=action&&(action.type!=='setFocusState'||current.timer.pendingFocus)&&
     ((action.type==='abandon'||action.type==='setFocusState')
     ? current.run?.id===runId&&(current.timer.deadline!==null||current.timer.pendingFocus)
-    : current.revision===revision)
+    : action.type==='confirm'&&action.focusId
+     ? current.timer.pendingFocus?.id===action.focusId
+     : action.type==='saveConfirmedFocusState'||current.revision===revision)
    let timer=applies?updatePomodoro(current.timer,action,now):settlePomodoro(current.timer,now)
    if(recordFocus&&timer.completedFocusId!==current.timer.completedFocusId){
     const focus=settlePomodoro(current.timer,now)

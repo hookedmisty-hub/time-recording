@@ -2,7 +2,7 @@ import {useId,useMemo,useState} from 'react'
 import {ResponsiveContainer,ComposedChart,Line,Bar,Cell,XAxis,YAxis,Tooltip,CartesianGrid,Legend} from 'recharts'
 import {Check,ChevronDown,Pencil,X} from 'lucide-react'
 import {trendDays} from './categoryTrend.js'
-import {routineTimeLabel,sleepTimeLabel,sleepSeries,defaultRoutineCategories,categoryStartSeries,workDurationSeries} from './routineStats.js'
+import {routineTimeLabel,sleepTimeLabel,sleepSeries,defaultRoutineCategories,startupTimeSeries,workDurationSeries} from './routineStats.js'
 const durationColor='#a78bfa'
 const durationHours=row=>row.duration.minutes===null?null:row.duration.minutes/60
 const durationLabel=minutes=>`${Math.floor(minutes/60)}小时${minutes%60?`${minutes%60}分`:''}`
@@ -19,7 +19,7 @@ export default function RoutineTrend({type,records,categories,goals,date,setting
  const ids=sleep?defaultRoutineCategories(categories,'sleep'):(settings[field]??options.filter(c=>c.kind==='core'||c.id==='工作事务'||c.name==='工作事务').map(c=>c.id))
  const selected=options.filter(c=>ids.includes(c.id))
  const days=useMemo(()=>trendDays(date,period),[date,period])
- const data=useMemo(()=>sleep?sleepSeries(records,categories,days,ids,'longest'):categoryStartSeries(records,categories,days,ids),[records,categories,days,ids,sleep])
+ const data=useMemo(()=>sleep?sleepSeries(records,categories,days,ids,'longest'):startupTimeSeries(records,categories,days,ids),[records,categories,days,ids,sleep])
  const durations=useMemo(()=>sleep
   ? data.map(({bedtime,wake})=>({
      minutes:bedtime===null||wake===null?null:wake-bedtime,
@@ -107,7 +107,8 @@ export default function RoutineTrend({type,records,categories,goals,date,setting
         const label=durationLabel(duration.minutes)
         return sleep?label:`${label} · 目标 ${durationLabel(duration.targetMinutes)} · ${metDurationGoal(duration)?'已达标':'未达标'}`
        }
-       return sleep?`${Number(value)<0?'前一晚 ':''}${sleepTimeLabel(value)}`:routineTimeLabel(value)
+       if(sleep)return `${Number(value)<0?'前一晚 ':''}${sleepTimeLabel(value)}`
+       return `${routineTimeLabel(value)}${item.payload.startEstimated?'（估算）':''}`
       }}/>
      <Legend wrapperStyle={{fontSize:12,paddingTop:12}} content={sleep?undefined:()=>(
       <div className="work-chart-legend">

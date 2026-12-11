@@ -110,6 +110,8 @@ button.pomodoro-metric:is(:hover,:focus-visible){border-color:#7664a8}
 .overview-activity-list .record-main{overflow-wrap:anywhere}
 .record-presets{display:flex;flex-wrap:wrap;gap:8px}
 .app .record-presets>.secondary{display:grid;place-items:center;width:40px;height:40px;padding:0}
+.header-record-presets{justify-content:flex-end;gap:6px}
+.app .header-record-presets>.secondary{width:36px;height:36px}
 .overview-activity-actions{display:flex;align-items:center;gap:8px;color:#8b99b0;font-size:12px}
 .app .overview-activity-actions>.secondary{min-height:32px;padding:5px 9px;white-space:nowrap}
 .overview-activity-actions>.secondary[aria-pressed=true]{border-color:#9077c6;background:#312748;color:#e2d6ff}

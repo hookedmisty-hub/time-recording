@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
 import {BookOpen,BriefcaseBusiness,Check,ClipboardList,createLucideIcon,Maximize,Minimize,RotateCcw,X} from 'lucide-react'
-import {readPomodoroHistory,summarizePomodoroHistory,listPomodoroAttempts,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_STATE_LEVELS,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt,toggleFocusState} from './pomodoro.js'
+import {hasFocusState,readPomodoroHistory,summarizePomodoroHistory,listPomodoroAttempts,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_STATE_LEVELS,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt,toggleFocusState} from './pomodoro.js'
 import {duePomodoroCue,POMODORO_SOUND_GRACE_MS,POMODORO_WARNING_BEATS_MS} from './pomodoroAudio.js'
 import {createPomodoroStore,POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
 import {isUncategorized,workCategory} from './categories.js'
@@ -167,7 +167,7 @@ export function PomodoroMetric({date,today,history}){
         </time>:<span aria-label="开始时间未保存">—</span>}
         {' – '}<time dateTime={`${date}T${attempt.time}`}>{attempt.time}</time>
        </span>
-       {(attempt.focusStateBefore||attempt.focusState)&&<div className="pomodoro-history-state">
+       {(hasFocusState(attempt.focusStateBefore)||hasFocusState(attempt.focusState))&&<div className="pomodoro-history-state">
         <FocusStateSummary value={attempt.focusStateBefore} label="开始前" compact/>
         <span aria-hidden="true">→</span>
         <FocusStateSummary value={attempt.focusState} label={attempt.status==='abandoned'?'放弃时':'结束时'} compact/>
@@ -191,6 +191,7 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  const [goalDraft,setGoalDraft]=useState(null)
  const [startState,setStartState]=useState(null)
  const [abandonState,setAbandonState]=useState(null)
+ const [ratingFollowUp,setRatingFollowUp]=useState(null)
  const [recordError,setRecordError]=useState(null)
  const [focusMode,setFocusMode]=useState(false)
  const wantsFullscreen=useRef(false)
@@ -368,6 +369,9 @@ export default function PomodoroTimer({available,categories,recordFocus}){
    .catch(()=>{if(action.type==='confirm')setRecordError(pendingId)})
  },[revision,pendingId,runId,recordFocus])
  const status=timer.lastFinished==='focus'?'专注已确认':timer.lastFinished==='expired'?'确认已超时':timer.lastFinished?'休息结束':null
+ const lastAttempt=timer.lastFocusAttempt
+ const editingEndState=!running&&timer.lastFinished==='focus'&&ratingFollowUp?.id===lastAttempt?.id&&
+  lastAttempt?.status==='confirmed'&&(!lastAttempt.focusState?.energy||!lastAttempt.focusState?.mood||ratingFollowUp.draft)
  const recordMessage=timer.recordResult==='logged'?'已添加专注记录。':timer.recordResult==='partial'?'已记录尚未覆盖的时段。':timer.recordResult==='covered'?'这段时间已有记录，已计入番茄。':''
  const message=timer.lastFinished==='focus'
   ? `${recordMessage}可以开始${POMODORO_PHASES[timer.phase].label}。`
@@ -385,6 +389,23 @@ export default function PomodoroTimer({available,categories,recordFocus}){
   [workCategory(categories,'research'),ClipboardList],
   [categories.find(item=>item.id==='学习成长')??categories.find(item=>item.name==='学习成长'),BookOpen],
  ]
+
+ const confirmFocus=()=>{
+  setRatingFollowUp({id:pendingId})
+  dispatch({type:'confirm',focusId:pendingId})
+ }
+
+ const saveEndState=async()=>{
+  const {id,draft}=ratingFollowUp
+  setRatingFollowUp({...ratingFollowUp,saving:true,error:false})
+  try{
+   await pomodoroStore.transact({action:{type:'saveConfirmedFocusState',focusId:id,focusState:draft}})
+   if(pomodoroStore.historyFailed())throw new Error('番茄评分保存失败')
+   setRatingFollowUp(null)
+  }catch{
+   setRatingFollowUp({id,draft,error:true})
+  }
+ }
 
  return <>
   <div ref={pageWarning} className={`pomodoro-screen-warning pomodoro-page-warning${steadyWarning?' is-warning':''}`} aria-hidden="true"/>
@@ -414,6 +435,18 @@ export default function PomodoroTimer({available,categories,recordFocus}){
      <X size={18} aria-hidden="true"/>
     </button>
    </div>
+   {editingEndState?<div>
+    <p className="pomodoro-confirm-note" role="status">番茄已确认。可以补填结束时的状态。</p>
+    <FocusState label="结束时状态" value={ratingFollowUp.draft??lastAttempt.focusState}
+     onChange={ratingFollowUp.saving?undefined:(metric,level)=>setRatingFollowUp({
+      id:ratingFollowUp.id,draft:toggleFocusState(ratingFollowUp.draft??lastAttempt.focusState,metric,level),
+     })}/>
+    <div className="actions">
+     <button type="button" className="secondary" disabled={ratingFollowUp.saving} onClick={()=>setRatingFollowUp(null)}>跳过</button>
+     <button type="button" className="primary" disabled={!ratingFollowUp.draft||ratingFollowUp.saving} onClick={saveEndState}>保存评分</button>
+    </div>
+    {ratingFollowUp.error&&<p className="form-error" role="alert">评分保存失败，请重试。</p>}
+   </div>:<>
    {pending
     ? <p className="pomodoro-confirm-note" role="status">专注时间到了。请在倒计时结束前确认，保存专注记录。</p>
     : <div className="pomodoro-phases" role="group" aria-label="计时阶段">
@@ -484,7 +517,7 @@ export default function PomodoroTimer({available,categories,recordFocus}){
     {running&&<button ref={focusModeEntry} type="button" className="secondary pomodoro-focus-entry" onClick={enterFocusMode}>
      <Maximize size={15} aria-hidden="true"/>进入专注模式
     </button>}
-    {pending&&<button type="button" className="primary" onClick={()=>dispatch({type:'confirm'})}>确认完成</button>}
+    {pending&&<button type="button" className="primary" onClick={confirmFocus}>确认完成</button>}
     {!running&&!pending&&<button type="button" className="primary"
      onClick={()=>{
       enableAudio()
@@ -495,6 +528,7 @@ export default function PomodoroTimer({available,categories,recordFocus}){
    </div>
    {pendingId&&recordError===pendingId&&<p className="form-error" role="alert">专注记录保存失败，请重试。</p>}
    <div role="status">{message&&<p className="pomodoro-completion">{message}</p>}</div>
+   </>}
    </>}
   </dialog>
   <dialog ref={abandonDialog} className="modal pomodoro-dialog" role="alertdialog"

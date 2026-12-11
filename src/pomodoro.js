@@ -18,7 +18,7 @@ const cleanGoal=value=>typeof value==='string'?value.trim().slice(0,POMODORO_GOA
 const validStateLevel=level=>Number.isInteger(level)&&level>=1&&level<=POMODORO_STATE_LEVELS
 const validFocusState=value=>value&&typeof value==='object'&&!Array.isArray(value)&&
  Object.entries(value).every(([key,level])=>(key==='energy'||key==='mood')&&validStateLevel(level))
-const hasFocusState=value=>Boolean(value?.energy||value?.mood)
+export const hasFocusState=value=>Boolean(value?.energy||value?.mood)
 export function toggleFocusState(value,metric,level){
  const {[metric]:previous,...rest}=value??{}
  return previous===level?rest:{...rest,[metric]:level}
@@ -149,6 +149,13 @@ export function restorePomodoro(value,now){
 export function updatePomodoro(timer,action,now){
  const settled=settlePhase(timer,now)
  const current=expireFocusStreak(settled,now)
+ if(action.type==='saveConfirmedFocusState'){
+  const attempt=current.lastFocusAttempt
+  if(attempt?.status!=='confirmed'||attempt.id!==action.focusId||!validFocusState(action.focusState))return current
+  if(attempt.focusState?.energy===action.focusState.energy&&attempt.focusState?.mood===action.focusState.mood)return current
+  const focusStateUpdatedAt=Math.max(now,(attempt.focusStateUpdatedAt??0)+1)
+  return {...current,lastFocusAttempt:{...attempt,focusState:action.focusState,focusStateUpdatedAt}}
+ }
  if(action.type==='setFocusState'){
   const {metric,level}=action
   if(!current.pendingFocus||
@@ -209,7 +216,8 @@ const validFocusClock=value=>value&&validHistoryDate(value.date)&&typeof value.t
  /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.time)
 const validAttempt=detail=>validFocusClock(detail)&&Object.hasOwn(attemptStatusRank,detail.status)&&
  (detail.start===undefined||validFocusClock(detail.start))&&(detail.focusState===undefined||validFocusState(detail.focusState))&&
- (detail.focusStateBefore===undefined||validFocusState(detail.focusStateBefore))
+ (detail.focusStateBefore===undefined||validFocusState(detail.focusStateBefore))&&
+ (detail.focusStateUpdatedAt===undefined||Number.isSafeInteger(detail.focusStateUpdatedAt)&&detail.focusStateUpdatedAt>0)
 
 export function validatePomodoroHistory(history){
  if(!history||!Number.isSafeInteger(history.previous)||history.previous<0||
@@ -244,7 +252,12 @@ export function mergePomodoroHistory(left,right){
    if(end===knownEnd){
     const preferred=attempts.get(id)
     const other=preferred===detail?known:detail
-    attempts.set(id,{...other,...preferred})
+    const merged={...other,...preferred}
+    if((other.focusStateUpdatedAt??0)>(preferred.focusStateUpdatedAt??0)){
+     merged.focusState=other.focusState
+     merged.focusStateUpdatedAt=other.focusStateUpdatedAt
+    }
+    attempts.set(id,merged)
    }
   }
  }
