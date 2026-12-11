@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
 import {BookOpen,BriefcaseBusiness,Check,ClipboardList,createLucideIcon,Maximize,Minimize,RotateCcw,X} from 'lucide-react'
-import {readPomodoroHistory,summarizePomodoroHistory,listPomodoroAttempts,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt} from './pomodoro.js'
+import {readPomodoroHistory,summarizePomodoroHistory,listPomodoroAttempts,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_STATE_LEVELS,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt,toggleFocusState} from './pomodoro.js'
 import {duePomodoroCue,POMODORO_SOUND_GRACE_MS,POMODORO_WARNING_BEATS_MS} from './pomodoroAudio.js'
 import {createPomodoroStore,POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
 import {isUncategorized,workCategory} from './categories.js'
@@ -74,6 +74,65 @@ export function usePomodoroHistory(){
 }
 
 const attemptLabels={confirmed:'已确认',pending:'待确认',unconfirmed:'未确认',abandoned:'已放弃'}
+const focusStateMetrics=[
+ {key:'energy',label:'身心电量',icon:'🔋',descriptions:[
+  '极度疲惫，无法处理信息',
+  '身体沉重，极度困倦',
+  '身体乏力，注意力涣散',
+  '略显沉重，思维迟缓',
+  '轻微疲惫，注意力一般',
+  '身体正常，思维清晰',
+  '状态良好，容易专注',
+  '精力充足，思维活跃',
+  '身体轻快，思维敏捷',
+  '活力满满，头脑敏锐',
+ ]},
+ {key:'mood',label:'愉悦值',icon:'😊',descriptions:[
+  '感到明显的不愉快',
+  '感到一些不愉快',
+  '没有愉悦感',
+  '刚能觉察一丝愉悦',
+  '有一点愉悦感',
+  '有一些愉悦感',
+  '愉悦感比较明显',
+  '愉悦感很明显',
+  '愉悦感强烈',
+  '愉悦感非常强烈',
+ ]},
+]
+
+function FocusState({value,onChange,label:heading}){
+ return <section className="pomodoro-state" aria-label={heading}>
+  <h3>{heading}</h3>
+  {focusStateMetrics.map(({key,label,icon,descriptions})=><div className={`pomodoro-state-row is-${key}`} key={key}>
+   <span aria-hidden="true">{icon}</span>
+   <div className="pomodoro-state-levels" role="group" aria-label={label}>
+    {descriptions.map((description,index)=>{
+     const level=index+1
+     const selected=value?.[key]===level
+     return <button key={level} type="button" aria-label={`${label} ${level} / ${POMODORO_STATE_LEVELS}，${description}`}
+      title={`${level} ${description}`} disabled={!onChange}
+      aria-pressed={selected} data-filled={level<=(value?.[key]??0)}
+      onClick={()=>onChange(key,level)}/>
+    })}
+   </div>
+   <span className="pomodoro-state-value">
+    {value?.[key]?<><strong>{value[key]}</strong>{' '}{descriptions[value[key]-1]}</>:label}
+   </span>
+  </div>)}
+ </section>
+}
+
+function FocusStateSummary({value,label,compact=false}){
+ if(!value?.energy&&!value?.mood){
+  return compact?<span role="group" aria-label={`${label}未填写`} title={`${label}未填写`}>—</span>:null
+ }
+ return <span className="pomodoro-history-rating" role="group" aria-label={label} title={compact?label:undefined}>
+  {!compact&&<span>{label}</span>}
+  {focusStateMetrics.filter(({key})=>value[key]).map(({key,icon,label:metric})=>
+   <span key={key} aria-label={`${metric} ${value[key]}`} role="img"><span aria-hidden="true">{icon}</span>{value[key]}</span>)}
+ </span>
+}
 
 export function PomodoroMetric({date,today,history}){
  const dialog=useRef(null)
@@ -102,10 +161,17 @@ export function PomodoroMetric({date,today,history}){
     {attempts.length>0&&<ul className="pomodoro-history-list">
      {attempts.map(attempt=><li key={attempt.id}>
       <div className="pomodoro-history-range">
-       {attempt.start?<time dateTime={`${attempt.start.date}T${attempt.start.time}`}>
-        {attempt.start.date!==date?`${attempt.start.date.slice(5)} `:''}{attempt.start.time}
-       </time>:<span aria-label="开始时间未保存">—</span>}
-       {' – '}<time dateTime={`${date}T${attempt.time}`}>{attempt.time}</time>
+       <span className="pomodoro-history-time">
+        {attempt.start?<time dateTime={`${attempt.start.date}T${attempt.start.time}`}>
+         {attempt.start.date!==date?`${attempt.start.date.slice(5)} `:''}{attempt.start.time}
+        </time>:<span aria-label="开始时间未保存">—</span>}
+        {' – '}<time dateTime={`${date}T${attempt.time}`}>{attempt.time}</time>
+       </span>
+       {(attempt.focusStateBefore||attempt.focusState)&&<div className="pomodoro-history-state">
+        <FocusStateSummary value={attempt.focusStateBefore} label="开始前" compact/>
+        <span aria-hidden="true">→</span>
+        <FocusStateSummary value={attempt.focusState} label={attempt.status==='abandoned'?'放弃时':'结束时'} compact/>
+       </div>}
       </div>
       <span className={`pomodoro-history-status is-${attempt.status}`}>{attempt.status==='confirmed'?<span role="img" aria-label={attemptLabels.confirmed}>🍅</span>:attemptLabels[attempt.status]}</span>
      </li>)}
@@ -123,6 +189,8 @@ export default function PomodoroTimer({available,categories,recordFocus}){
  const [now,setNow]=useState(()=>Date.now())
  const [audioContext,setAudioContext]=useState(null)
  const [goalDraft,setGoalDraft]=useState(null)
+ const [startState,setStartState]=useState(null)
+ const [abandonState,setAbandonState]=useState(null)
  const [recordError,setRecordError]=useState(null)
  const [focusMode,setFocusMode]=useState(false)
  const wantsFullscreen=useRef(false)
@@ -296,9 +364,9 @@ export default function PomodoroTimer({available,categories,recordFocus}){
   setNow(Date.now())
   if(action.type==='confirm')setRecordError(null)
   const command=action.type==='start'?{...action,focusId:crypto.randomUUID()}:action
-  void pomodoroStore.transact({action:command,revision,runId:abandonRun.current,audioContext:audio.current,recordFocus})
+  void pomodoroStore.transact({action:command,revision,runId:action.type==='setFocusState'?runId:abandonRun.current,audioContext:audio.current,recordFocus})
    .catch(()=>{if(action.type==='confirm')setRecordError(pendingId)})
- },[revision,pendingId,recordFocus])
+ },[revision,pendingId,runId,recordFocus])
  const status=timer.lastFinished==='focus'?'专注已确认':timer.lastFinished==='expired'?'确认已超时':timer.lastFinished?'休息结束':null
  const recordMessage=timer.recordResult==='logged'?'已添加专注记录。':timer.recordResult==='partial'?'已记录尚未覆盖的时段。':timer.recordResult==='covered'?'这段时间已有记录，已计入番茄。':''
  const message=timer.lastFinished==='focus'
@@ -398,14 +466,32 @@ export default function PomodoroTimer({available,categories,recordFocus}){
    <p className="pomodoro-summary">
     <strong aria-live="polite">本轮专注累计 {pomodoroRoundCount(timer,now)} 个番茄</strong>
    </p>
+   {isFocus&&<>
+    <FocusState label={pending?'结束时状态':'当前状态'}
+     value={pending?timer.focusState:running?timer.focusStateBefore:startState?.runId===runId?startState?.value:undefined}
+     onChange={pending?(metric,level)=>dispatch({type:'setFocusState',metric,level}):running?undefined:
+      (metric,level)=>setStartState(previous=>({runId,value:toggleFocusState(previous?.runId===runId?previous?.value:undefined,metric,level)}))}/>
+    {pending&&<div className="pomodoro-history-state">
+     <FocusStateSummary value={timer.focusStateBefore} label="开始前"/>
+    </div>}
+   </>}
    <div className="actions">
-    {(running||pending)&&<button type="button" className="secondary" onClick={()=>{abandonRun.current=runId;abandonDialog.current.showModal()}}>放弃</button>}
+    {(running||pending)&&<button type="button" className="secondary" onClick={()=>{
+     abandonRun.current=runId
+     setAbandonState(pending?timer.focusState??{}:{})
+     abandonDialog.current.showModal()
+    }}>放弃</button>}
     {running&&<button ref={focusModeEntry} type="button" className="secondary pomodoro-focus-entry" onClick={enterFocusMode}>
      <Maximize size={15} aria-hidden="true"/>进入专注模式
     </button>}
     {pending&&<button type="button" className="primary" onClick={()=>dispatch({type:'confirm'})}>确认完成</button>}
     {!running&&!pending&&<button type="button" className="primary"
-     onClick={()=>{enableAudio();dispatch({type:'start',goal:isFocus?goal:undefined,categoryId:isFocus?categoryId:undefined})}}>{isFocus?'开始':'开始休息'}</button>}
+     onClick={()=>{
+      enableAudio()
+      dispatch({type:'start',goal:isFocus?goal:undefined,categoryId:isFocus?categoryId:undefined,
+       focusStateBefore:startState?.runId===runId?startState?.value:undefined})
+      setStartState(null)
+     }}>{isFocus?'开始':'开始休息'}</button>}
    </div>
    {pendingId&&recordError===pendingId&&<p className="form-error" role="alert">专注记录保存失败，请重试。</p>}
    <div role="status">{message&&<p className="pomodoro-completion">{message}</p>}</div>
@@ -417,9 +503,14 @@ export default function PomodoroTimer({available,categories,recordFocus}){
    <p id="pomodoro-abandon-description" className="pomodoro-confirm-note">
     {phaseName==='专注'?'放弃后，本轮不会计入番茄累计，连续专注轮数会清零。':'放弃后，本轮休息会结束。'}
    </p>
+   {isFocus&&<FocusState label="放弃时状态" value={abandonState}
+    onChange={(metric,level)=>setAbandonState(previous=>toggleFocusState(previous,metric,level))}/>}
    <div className="actions">
     <button type="button" className="secondary" onClick={()=>abandonDialog.current.close()}>取消</button>
-    <button type="button" className="primary" onClick={()=>{abandonDialog.current.close();dispatch({type:'abandon'})}}>确认放弃</button>
+    <button type="button" className="primary" onClick={()=>{
+     abandonDialog.current.close()
+     dispatch({type:'abandon',focusState:abandonState})
+    }}>确认放弃</button>
    </div>
   </dialog>
  </>

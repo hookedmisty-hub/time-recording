@@ -100,7 +100,8 @@ export function createPomodoroStore({local=availableStorage('localStorage'),sess
   const apply=()=>{
    const current=migrate()
    const now=clock()
-   const applies=action&&(action.type==='abandon'
+   const applies=action&&(action.type!=='setFocusState'||current.timer.pendingFocus)&&
+    ((action.type==='abandon'||action.type==='setFocusState')
     ? current.run?.id===runId&&(current.timer.deadline!==null||current.timer.pendingFocus)
     : current.revision===revision)
    let timer=applies?updatePomodoro(current.timer,action,now):settlePomodoro(current.timer,now)
