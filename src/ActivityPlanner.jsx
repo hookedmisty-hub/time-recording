@@ -1,6 +1,6 @@
 import {Fragment,useEffect,useRef,useState} from 'react'
 import {flushSync} from 'react-dom'
-import {ArrowDown,ArrowRight,ArrowUp,Check,ChevronDown,ChevronRight,Compass,CornerUpLeft,Flag,FolderOpen,GitFork,IndentDecrease,IndentIncrease,Info,ListOrdered,Plus,Trash2,X} from 'lucide-react'
+import {ArrowDown,ArrowRight,ArrowUp,ArrowUpToLine,Check,ChevronDown,ChevronRight,Compass,CornerUpLeft,Flag,FolderOpen,GitFork,IndentDecrease,IndentIncrease,Info,ListOrdered,Plus,Trash2,X} from 'lucide-react'
 import ActivityDetails from './ActivityDetails.jsx'
 import PomodoroBudget from './PomodoroBudget.jsx'
 import {estimatePomodoroBudget,selectedBudgetHours} from './pomodoroBudget.js'
@@ -288,6 +288,7 @@ export function PlannedTodos({activityPlan, planning = false, editingStructure =
           </button>}
         </div>}
         {planning&&editingStructure&&!activity.retainedMerge&&<div className="activity-planner-actions planned-todo-actions">
+          <button type="button" className="icon-btn" title={parent?'置顶到组内':'一键置顶'} aria-label={`置顶 ${activity.title}`} disabled={!row.previous} onClick={()=>move(row,'top')}><ArrowUpToLine size={16}/></button>
           <button type="button" className="icon-btn" aria-label={`上移 ${activity.title}`} disabled={!row.previous} onClick={()=>move(row,'up')}><ArrowUp size={16}/></button>
           <button type="button" className="icon-btn" aria-label={`下移 ${activity.title}`} disabled={!row.next} onClick={()=>move(row,'down')}><ArrowDown size={16}/></button>
           {!splitGroup&&<button type="button" className="icon-btn" title="缩进" aria-label={`缩进 ${activity.title}`}

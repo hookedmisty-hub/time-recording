@@ -188,29 +188,14 @@ function GoalOutcomePicker({value,onChange,disabled=false}){
 }
 
 
-function FocusIntentCard({history,today,blocked,onStart,onExpandTodos,plannedTodos,quickTodos,categories,previousFocus,activeIntent}){
- const [goal,setGoal]=useState('')
- const goalInput=useRef(null)
- const [intentCategoryId,setIntentCategoryId]=useState('')
- const [starting,setStarting]=useState(false)
- const [error,setError]=useState('')
+function FocusIntentCard({history,today,onExpandTodos,categories,activeIntent}){
  const intents=Object.entries(history?.intents??{}).filter(([id,intent])=>
   intent.date===today&&id!==activeIntent?.id&&Object.hasOwn(history?.sessions??{},id))
   .sort(([,a],[,b])=>a.startedAt-b.startedAt)
- const submit=async event=>{
-  event.preventDefault()
-  if(blocked||starting||!goal.trim())return
-  setStarting(true);setError('')
-  try{
-   if(!await onStart(goal,intentCategoryId))throw new Error('计时状态已变化，请重试。')
-   setGoal('');setIntentCategoryId('')
-  }catch{setError('未能开始番茄，请检查当前计时状态后重试。')}
-  finally{setStarting(false)}
- }
  return <section className="card focus-intent-card" aria-labelledby="focus-intent-title">
   <div className="card-title">{onExpandTodos&&<button type="button" className="icon-btn focus-todo-collapse" aria-label="展开当日待办" title="展开当日待办" aria-expanded="false" aria-controls="focus-todo-panel" onClick={onExpandTodos}><PanelLeftOpen size={17} aria-hidden="true"/></button>}<h2 id="focus-intent-title">专注意图</h2></div>
   {activeIntent&&<CurrentFocusIntent intent={activeIntent} categories={categories}/>}
-  <div className="focus-intent-table">
+  {intents.length>0?<div className="focus-intent-table">
    <div className="focus-intent-row focus-intent-head"><span>起始时间</span><span>当前意图</span><span/></div>
    {intents.map(([id,intent])=>{
     const category=categories.find(item=>item.id===intent.categoryId)??categories.find(isUncategorized)
@@ -218,28 +203,7 @@ function FocusIntentCard({history,today,blocked,onStart,onExpandTodos,plannedTod
     <time>{intent.time}</time><div className="focus-intent-text"><span className="focus-intent-category-dot" style={{backgroundColor:category?.color??'#64748b'}} role="img" aria-label={category?.name??'未分类'} title={category?.name??'未分类'}/><span>{intent.goalHistory?.join(' → ')??intent.goal}</span></div>
     <span className="focus-intent-mark" aria-label="已确认专注">🍅</span>
    </div>})}
-   <form className="focus-intent-row focus-intent-form" onSubmit={submit}>
-    <span className="focus-intent-time" aria-label="尚未开始">—</span>
-    <div className="focus-intent-composer">
-     <div className="pomodoro-goal-input focus-intent-input">
-      <input ref={goalInput} aria-label="当前意图" placeholder="写下当前意图" maxLength={POMODORO_GOAL_LIMIT} required value={goal} onChange={event=>setGoal(event.target.value)}/>
-      {(plannedTodos.length>0||quickTodos.length>0)&&<TodoGoalPicker plannedTodos={plannedTodos} quickTodos={quickTodos}
-       label="从今日待办选择意图" onChoose={text=>{setGoal(text.slice(0,POMODORO_GOAL_LIMIT));goalInput.current?.focus()}}/>}
-      <button type="button" className="focus-intent-reuse" aria-label="意图沿用上一轮" title="沿用上一轮目标和分类"
-       disabled={!previousFocus?.goal&&!previousFocus?.categoryId} onClick={()=>{
-        setGoal(previousFocus.goal??'');setIntentCategoryId(previousFocus.categoryId??'');goalInput.current?.focus()
-       }}><RotateCcw size={15} aria-hidden="true"/></button>
-     </div>
-     <select className="focus-intent-category" aria-label="意图记录分类" value={categories.some(category=>category.id===intentCategoryId&&!isUncategorized(category))?intentCategoryId:''}
-      onChange={event=>setIntentCategoryId(event.target.value)}>
-      <option value="">未分类</option>
-      {categories.filter(category=>!isUncategorized(category)).map(category=><option key={category.id} value={category.id}>{category.name}</option>)}
-     </select>
-    </div>
-    <button type="submit" className="secondary focus-intent-start" aria-label="开始这个意图的番茄" title="开始番茄" disabled={blocked||starting||!goal.trim()}>🍅</button>
-   </form>
-  </div>
-  {error&&<p className="form-error" role="alert">{error}</p>}
+  </div>:<p className="focus-intent-empty">今日暂无已确认的专注意图。</p>}
  </section>
 }
 
@@ -250,6 +214,10 @@ export default function PomodoroTimer({available,showScheduledReminder,onOpenSch
  const [audioContext,setAudioContext]=useState(null)
  const [goalDraft,setGoalDraft]=useState(null)
  const goalInput=useRef(null)
+ const manualGoalInput=useRef(null)
+ const [manualDraft,setManualDraft]=useState(null)
+ const [manualStarting,setManualStarting]=useState(false)
+ const [manualStartError,setManualStartError]=useState('')
  const [goalOutcomeDraft,setGoalOutcomeDraft]=useState(null)
  const [startState,setStartState]=useState(null)
  const [abandonState,setAbandonState]=useState(null)
@@ -498,17 +466,50 @@ export default function PomodoroTimer({available,showScheduledReminder,onOpenSch
   [categories.find(item=>item.id==='学习成长')??categories.find(item=>item.name==='学习成长'),BookOpen],
  ]
 
+ const manualHasActiveFocus=isFocus&&(running||Boolean(pending)||editingEndState)
+ const manualGoal=manualDraft?.goal??(manualHasActiveFocus?'':goal)
+ const manualCategory=resolveCategory(manualDraft?.categoryId??(manualHasActiveFocus?'':categoryId))
+ const updateManualDraft=changes=>setManualDraft({goal:manualGoal,categoryId:manualCategory,...changes})
+ const manualBlocked=running||Boolean(pending)||editingEndState||scheduledBusy||manualStarting
  const startIntent=async(goal,intentCategoryId)=>{
-  const focusStateBefore=startState?.runId===runId?startState?.value:undefined
-  if(running||pending||editingEndState||scheduledBusy)return false
-  enableAudio()
-  const focusId=crypto.randomUUID()
-  setNow(Date.now())
-  await pomodoroStore.transact({action:{type:'start',intent:true,focusId,goal,categoryId:resolveCategory(intentCategoryId),focusStateBefore},revision,audioContext:audio.current,recordFocus})
-  if(pomodoroStore.getSnapshot().timer.focusId!==focusId)return false
-  setGoalDraft(null);setStartState(null)
-  return true
+  if(manualBlocked)return
+  setManualStarting(true);setManualStartError('')
+  try{
+   const focusStateBefore=startState?.runId===runId?startState?.value:undefined
+   enableAudio()
+   const focusId=crypto.randomUUID()
+   setNow(Date.now())
+   await pomodoroStore.transact({action:{type:'start',intent:Boolean(goal.trim()),focusId,goal,categoryId:resolveCategory(intentCategoryId),focusStateBefore},revision,audioContext:audio.current,recordFocus})
+   if(pomodoroStore.getSnapshot().timer.focusId!==focusId)throw new Error('计时状态已变化')
+   setManualDraft(null);setGoalDraft(null);setStartState(null)
+  }catch{setManualStartError('未能开始番茄，请检查当前计时状态后重试。')}
+  finally{setManualStarting(false)}
  }
+ const manualIntentFields=<div className="focus-dashboard-intention">
+  <label htmlFor="manual-focus-goal">{running||pending||editingEndState||!isFocus?'下一轮意图':'专注意图'}</label>
+  <form className="focus-dashboard-fields manual-intent-fields" onSubmit={event=>{
+   event.preventDefault()
+   if(manualGoal.trim())void startIntent(manualGoal,manualCategory)
+  }}>
+   <div className="pomodoro-goal-input focus-intent-input">
+    <input ref={manualGoalInput} id="manual-focus-goal" placeholder="写下当前意图（可选）" maxLength={POMODORO_GOAL_LIMIT} value={manualGoal} onChange={event=>updateManualDraft({goal:event.target.value})}/>
+    {(plannedTodos.length>0||quickTodos.length>0)&&<TodoGoalPicker plannedTodos={plannedTodos} quickTodos={quickTodos} label="从今日待办选择意图" onChoose={text=>{updateManualDraft({goal:text.slice(0,POMODORO_GOAL_LIMIT)});manualGoalInput.current?.focus()}}/>}
+    <button type="button" className="focus-intent-reuse" aria-label="意图沿用上一轮" title="沿用上一轮目标和分类" disabled={!previousFocus?.goal&&!previousFocus?.categoryId} onClick={()=>{
+     updateManualDraft({goal:previousFocus.goal??'',categoryId:resolveCategory(previousFocus.categoryId)});manualGoalInput.current?.focus()
+    }}><RotateCcw size={15} aria-hidden="true"/></button>
+   </div>
+   <button type="submit" className="secondary focus-intent-start" aria-label="开始这个意图的番茄" title="开始番茄" disabled={manualBlocked||!manualGoal.trim()}>🍅</button>
+   <select aria-label="意图记录分类" value={manualCategory} onChange={event=>updateManualDraft({categoryId:event.target.value})}>
+    <option value="">未分类</option>
+    {categories.filter(category=>!isUncategorized(category)).map(category=><option key={category.id} value={category.id}>{category.name}</option>)}
+   </select>
+  </form>
+  <div className="manual-intent-meta">
+   <p className="focus-header-summary" aria-live="polite">本轮专注累计 {pomodoroRoundCount(timer,now)} 个番茄</p>
+   {scheduledBusy&&<button type="button" className="scheduled-background-status" onClick={()=>setScheduledView(true)}>{scheduledStatus.pending?'自动发车待确认':'自动发车仍在进行'} · 返回</button>}
+  </div>
+  {manualStartError&&<p className="form-error" role="alert">{manualStartError}</p>}
+ </div>
 
  const confirmFocus=()=>{
   setRatingFollowUp({id:pendingId})
@@ -573,8 +574,9 @@ export default function PomodoroTimer({available,showScheduledReminder,onOpenSch
      dispatch({type:'extend',focusId:pendingId,finishedAt:pending.finishedAt,goalOutcome})
     }}>再专注 15 分钟</button>}
     {pending&&<button type="button" className="primary" onClick={confirmFocus}>确认完成</button>}
-    {!running&&!pending&&<button type="button" className="primary" disabled={scheduledBusy}
+    {!running&&!pending&&<button type="button" className="primary" disabled={scheduledBusy||(inline&&manualStarting)}
      onClick={()=>{
+      if(inline&&isFocus){void startIntent(manualGoal,manualCategory);return}
       enableAudio()
       dispatch({type:'start',goal:isFocus?goal:undefined,categoryId:isFocus?categoryId:undefined,
        focusStateBefore:startState?.runId===runId?startState?.value:undefined})
@@ -691,14 +693,16 @@ export default function PomodoroTimer({available,showScheduledReminder,onOpenSch
    <p className="subtitle focus-phase-label" role="status">{phaseStatus}</p>
    {!pending&&<progress className="pomodoro-progress focus-header-progress" aria-label="当前阶段进度" max={totalMs} value={totalMs-remaining}/>}
   </>,clockContainer)}
-  {inline&&!showSchedule&&stateContainer&&(!running||isFocus)&&(!editingEndState||needsRatings)&&createPortal(<FocusHeaderRatings label={pending||editingEndState?'结束时状态':'当前状态'} value={headerRatingValue} onChange={changeHeaderRating}/>,stateContainer)}
+  {inline&&!showSchedule&&stateContainer&&createPortal(<div className="focus-dashboard-inputs">
+   {manualIntentFields}
+   {(!running||isFocus)&&(!editingEndState||needsRatings)&&<FocusHeaderRatings label={pending||editingEndState?'结束时状态':running?'开始时状态':'当前状态'} value={headerRatingValue} onChange={changeHeaderRating}/>}
+  </div>,stateContainer)}
   {inline&&!showSchedule&&inlineContainer&&createPortal(<div className="focus-header-actions">
    {!editingEndState&&<>
     {!running&&!pending&&phaseControls}
     {timerActions}
    </>}
-   {scheduledBusy&&<button type="button" className="scheduled-background-status" onClick={()=>setScheduledView(true)}>{scheduledStatus.pending?'自动发车待确认':'自动发车仍在进行'} · 返回</button>}
-   <p className="focus-header-summary" aria-live="polite">本轮专注累计 {pomodoroRoundCount(timer,now)} 个番茄</p>
+
   </div>,inlineContainer)}
   {inline&&!showSchedule&&confirmationContainer&&(pending||editingEndState)&&createPortal(<section className="card focus-confirmation-card" aria-label="专注确认">
    {editingEndState?followupPanel:<>
@@ -710,7 +714,7 @@ export default function PomodoroTimer({available,showScheduledReminder,onOpenSch
     {recordError===pendingId&&<p className="form-error" role="alert">专注记录保存失败，请重试。</p>}
    </>}
   </section>,confirmationContainer)}
-  {inline&&!showSchedule&&intentContainer&&createPortal(<FocusIntentCard history={intentHistory} today={today} blocked={running||Boolean(pending)||editingEndState||scheduledBusy} onStart={startIntent} onExpandTodos={onExpandTodos} plannedTodos={plannedTodos} quickTodos={quickTodos} categories={categories} previousFocus={previousFocus} activeIntent={activeIntent}/>,intentContainer)}
+  {inline&&!showSchedule&&intentContainer&&createPortal(<FocusIntentCard history={intentHistory} today={today} onExpandTodos={onExpandTodos} categories={categories} activeIntent={activeIntent}/>,intentContainer)}
   <dialog ref={dialog} {...backdropDismiss} className={`modal pomodoro-dialog${showFocusMode?' pomodoro-focus-mode':''}`}
    aria-labelledby={showFocusMode?undefined:'pomodoro-title'} aria-label={showFocusMode?'全屏专注':undefined}
    onClose={exitFocusMode} onCancel={event=>{if(showFocusMode){event.preventDefault();exitFocusMode()}}}>

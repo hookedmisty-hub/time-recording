@@ -114,9 +114,10 @@ export function moveOutlineRow(activities,row,action) {
   if (!current) return activities
   const {activity,parent,previous,next} = current
   const sibling = action==='up'?previous:action==='down'?next:null
+  const toTop = action==='top'&&Boolean(previous)
   const indent = action==='indent'&&current.depth===0&&!current.hasChildren&&!activity.splitGroup&&previous&&!previous.retainedMerge
   const outdent = action==='outdent'&&!activity.splitGroup&&parent
-  if (!sibling&&!indent&&!outdent) return activities
+  if (!sibling&&!indent&&!outdent&&!toTop) return activities
 
   const byParent = new Map()
   for (const item of rows) {
@@ -126,7 +127,10 @@ export function moveOutlineRow(activities,row,action) {
   }
   const currentSiblings = byParent.get(parent?.id??null)
   const index = currentSiblings.indexOf(activity)
-  if (sibling) {
+  if (toTop) {
+    currentSiblings.splice(index,1)
+    currentSiblings.unshift(activity)
+  } else if (sibling) {
     const other = currentSiblings.indexOf(sibling)
     currentSiblings[index] = sibling
     currentSiblings[other] = activity

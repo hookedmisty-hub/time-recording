@@ -1,3 +1,4 @@
+import {Pencil} from 'lucide-react'
 import {moodEmoji,POMODORO_STATE_LEVELS} from './pomodoro.js'
 
 export const focusStateMetrics=[
@@ -42,8 +43,8 @@ export function FocusRatingLevels({metric,value,onChange}){
 
 
 export function FocusHeaderRatings({label,value,onChange}){
- return <section className="focus-header-ratings" aria-label={label}>
-  <h3>{label}</h3>
+ return <section className="focus-header-ratings" data-editable={Boolean(onChange)} aria-label={label}>
+  <h3>{label}{onChange&&<span className="focus-rating-editable"><Pencil size={11} aria-hidden="true"/>可编辑</span>}</h3>
   {focusStateMetrics.map(metric=><div className={`focus-intent-rating is-${metric.key}`} key={metric.key}>
    <span className="focus-header-rating-icon" aria-hidden="true">{metric.key==='mood'?moodEmoji(value?.mood):metric.icon}</span>
    <FocusRatingLevels metric={metric} value={value?.[metric.key]} onChange={onChange}/>

@@ -82,7 +82,14 @@ export function scheduledGoalTrail(history,goal){
 function completedLeg(leg,finishedAt,requiresPresence=false){
  const units=scheduledCredit(leg.startedAt,finishedAt)
  const goalHistory=scheduledGoalTrail(leg.goalHistory,leg.goal)
- return units||requiresPresence?{...leg,goal:goalHistory.at(-1)??'',goalHistory,finishedAt,units}:null
+ return requiresPresence||Math.floor(finishedAt/MINUTE)>Math.floor(leg.startedAt/MINUTE)?{...leg,goal:goalHistory.at(-1)??'',goalHistory,finishedAt,units}:null
+}
+
+function preferCompletedLeg(pending,completed){
+ if(!completed)return pending
+ if(!pending||pending.id!==completed.id||completed.units>pending.units||
+  (completed.units===pending.units&&completed.finishedAt-completed.startedAt>pending.finishedAt-pending.startedAt))return completed
+ return pending
 }
 
 export function advanceScheduledRide(model,now){
@@ -99,7 +106,7 @@ export function advanceScheduledRide(model,now){
   if(now<leg.confirmUntil){
    const completed=completedLeg(leg,leg.finishedAt,Boolean(ride))
    // Reboarding within the same departure must not discard an eligible earlier interval.
-   if(completed&&(!pending||pending.id!==completed.id||completed.units>pending.units))pending=completed
+   pending=preferCompletedLeg(pending,completed)
   }else if(ride&&ride.joinedAt<leg.confirmUntil){
    ride=null
    stopReason='missedConfirmation'
@@ -126,7 +133,7 @@ export function confirmScheduledPresence(model,id,now){
  const current=advanceScheduledRide(model,now)
  const pending=current.pending
  if(pending?.id!==id||now<pending.availableAt||now>=pending.confirmUntil)return current
- return {...current,pending:pending.units?{...pending,presenceConfirmed:true}:null}
+ return {...current,pending:{...pending,presenceConfirmed:true}}
 }
 
 export function updateScheduledRating(model,metric,level,now){
@@ -158,7 +165,7 @@ function previousScheduledFocus(leg){
 
 export function leaveScheduledRide(model,now){
  const current=advanceScheduledRide(model,now)
- const pending=current.leg?completedLeg(current.leg,now)??current.pending:current.pending
+ const pending=current.leg?preferCompletedLeg(current.pending,completedLeg(current.leg,now)):current.pending
  const previousFocus=current.leg&&now-current.leg.startedAt>=30_000?previousScheduledFocus(current.leg):current.previousFocus
  return {...current,ride:null,leg:null,pending,previousFocus,stopReason:null}
 }

@@ -146,6 +146,7 @@ export function createPomodoroStore({local=availableStorage('localStorage'),sess
    const previous=local?readPomodoroHistory(local):undefined
    if(previous?.sessions?.[session.id]&&previous.attempts?.[session.id]?.status==='confirmed')return
    recordFocus({...session,confirmedAt:session.finishedAt},session.goal,session.categoryId)
+   if(!session.units)return
    saveHistory(scheduledFocusHistory(session))
    if(historyFailed)throw new Error('番茄记录保存失败')
   }
