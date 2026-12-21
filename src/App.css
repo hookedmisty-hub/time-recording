@@ -1576,3 +1576,7 @@ button.project-tree-title{padding:0;border:0;background:none;box-shadow:none;cur
 .scheduled-home-reminder{border-color:#527c71;color:#a4dfc4;background:#193832;font-size:12px;font-weight:600;white-space:nowrap}.scheduled-home-reminder strong{font-variant-numeric:tabular-nums;font-weight:700}.scheduled-home-reminder:is(:hover,:focus-visible){background:#24483e;border-color:#8bd5bc}
 
 .scheduled-pixel-scene{display:block;width:100%;height:auto;aspect-ratio:300/88;margin:17px 0 0;border:1px solid #34485b;border-radius:8px;background:#17283e;image-rendering:pixelated}.scheduled-pixel-scene+.scheduled-track{margin-top:13px}
+
+/* Project stage markers in the daily todo list. */
+.activity-stage-tags{display:inline-flex;flex-wrap:wrap;align-items:center;gap:3px;flex:0 0 auto;max-width:100%}.activity-stage-tag{display:inline-flex;align-items:center;gap:3px;padding:2px 5px;border-radius:4px;font-size:10px;line-height:1.35;font-weight:600;white-space:nowrap;background:var(--round-background,#263349);color:var(--round-color,#a8bdd9)}.activity-stage-tag b{font-variant-numeric:tabular-nums}.activity-title-line:has(.activity-stage-tags){flex-wrap:wrap}.activity-stage-tag.is-regular{font-weight:500}.activity-stage-tag .activity-stage-label{overflow-wrap:normal}.activity-title-line .activity-stage-tags{overflow-wrap:normal}
+@media(max-width:440px){.activity-stage-tag:not(.is-regular){padding:2px 5px}.activity-stage-tag .activity-stage-label{display:none}}

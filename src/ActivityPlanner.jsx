@@ -10,7 +10,7 @@ import {parseBulkActivities} from './activityBulk.js'
 import {isProjectActivity,moveOutlineRow,outlineRows,outlineBudgetKey,plannedOutlineBudgets,resolvedGroupBudgets,resetActivityProgress,returnOutlineRow,totalPlannedPomodoros} from './activityOutline.js'
 import {activityPomodoroRounds,completedActivityEstimate,totalActivityEstimate,updateRoundMarks} from './activityPomodoros.js'
 import {ProjectTaskPicker} from './IncrementalActivities.jsx'
-import {incrementalRounds as planningGuideRounds} from './incrementalActivities.js'
+import {incrementalRounds as planningGuideRounds,projectActivityStageIndex,projectActivityStageTags} from './incrementalActivities.js'
 
 const newActivity = (title, estimate = 1, selected = false) => ({
   id: crypto.randomUUID(), title, estimate, selected,
@@ -100,6 +100,7 @@ export function PlannedTodos({activityPlan, planning = false, editingStructure =
   onUnmerge, onRemove, splitGroups, groupBudgets, onGroupBudgetChange}) {
   const {activities,commit,error} = activityPlan
   const rows = outlineRows(activities)
+  const projectStages=planning?null:projectActivityStageIndex(activityPlan.planning)
   const [collapsed,setCollapsed]=useState([])
   const {budgets:rowBudgets}=plannedOutlineBudgets(rows,groupBudgets)
   const hidden=new Set()
@@ -200,6 +201,7 @@ export function PlannedTodos({activityPlan, planning = false, editingStructure =
         const budgetState=planning&&hasChildren&&(budget.children<budget.total?'is-budget-under':budget.children>budget.total?'is-budget-over':'')
         const classes = [hasChildren&&'activity-outline-parent',depth>0&&'activity-outline-child',splitGroup&&'activity-outline-group',budgetState].filter(Boolean).join(' ')
         const isDone = !planning&&row.done
+        const stageTags=projectStages?projectActivityStageTags(activity,projectStages):[]
         const marker = isDone&&hasChildren
           ? <Flag size={13} className="activity-done-flag" aria-label="已完成"/>
           : depth>0?(planning?(row.next?'├':'└'):'-'):isDone?null:++order
@@ -251,6 +253,11 @@ export function PlannedTodos({activityPlan, planning = false, editingStructure =
                   setDetailId(activity.id)
                   detailDialog.current.showModal()
                 }}><Info size={15} aria-hidden="true"/></button>}
+              {stageTags.length>0&&<span className="activity-stage-tags" aria-label="项目阶段">
+                {stageTags.map(stage=><span key={stage.round??'regular'} className={`activity-stage-tag${stage.round===null?' is-regular':` round-${stage.round}`}`} title={stage.title} aria-label={stage.title}>
+                  {stage.round===null?<span>{stage.label}</span>:<><b>{stage.round+1}</b><span className="activity-stage-label">{stage.label}</span></>}
+                </span>)}
+              </span>}
             </div>
             {source&&!parent&&<small>{source.title}</small>}
             {activity.parts&&<small>{activity.parts.join(' · ')}</small>}

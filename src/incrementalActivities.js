@@ -168,6 +168,28 @@ export function projectStages(project) {
   return project.mode==='regular'?[{title:'活动清单',stage:'活动清单',example:'整理资料\n准备初稿'}]:incrementalRounds
 }
 
+export function projectActivityStageIndex(planning) {
+  const index=new Map()
+  for(const project of planning?.incrementalActivities??[]){
+    const stages=projectStages(project)
+    for(const task of projectTreeTasks(project)){
+      const regular=project.mode==='regular'
+      const stage=stages[regular?0:task.roundIndex]
+      if(stage)index.set(task.id,{round:regular?null:task.roundIndex,label:stage.stage,title:stage.title})
+    }
+  }
+  return index
+}
+
+export function projectActivityStageTags(activity,index) {
+  const stages=new Map()
+  for(const id of incrementalTaskIds(activity)){
+    const stage=index.get(id)
+    if(stage)stages.set(stage.round,stage)
+  }
+  return [...stages.values()].sort((a,b)=>(a.round??4)-(b.round??4))
+}
+
 export function restoreProjectActivityTitle(activity,tasks) {
   const links=incrementalTaskIds(activity)
   // A merged activity has its own title and may represent multiple source activities.
