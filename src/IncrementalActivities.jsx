@@ -173,13 +173,11 @@ export default function IncrementalActivities({activityPlan,initialProjectId,cre
               <label>DDL（可选）<TemporalInput type="date" aria-label="DDL" readOnly={project.archived} value={project.dueDate??''} onChange={event=>saveProject({dueDate:event.target.value||undefined})}/></label></div>
             <label>项目目标<textarea rows={2} maxLength={2000} readOnly={project.archived} value={project.goal??''} placeholder="希望最终交付什么成果？" onChange={event=>saveProject({goal:event.target.value})}/></label></div></details>
           <div className="project-edit-round-bar">
-            {!history&&project.mode!=='regular'&&<label className="project-round-controls"><span>{project.archived?'查看轮次':'编辑轮次'}</span>
-              <span className={`project-round-select round-${activeRound}`}>
-                <select aria-label="编辑轮次" value={activeRound} onChange={event=>setActiveRound(Number(event.target.value))}>
-                  {stages.map((stage,index)=><option key={stage.stage} value={index}>{index+1} · {stage.stage}</option>)}
-                </select>
-              </span>
-            </label>}
+            {!history&&project.mode!=='regular'&&<div className="project-round-controls" role="group" aria-label={project.archived?'查看轮次':'编辑轮次'}>
+              <span>{project.archived?'查看轮次':'编辑轮次'}</span>
+              {stages.map((stage,index)=><button key={stage.stage} type="button" className={`project-round-edit-button round-${index}`} aria-pressed={activeRound===index}
+                onClick={()=>setActiveRound(index)}>{index+1} · {stage.stage}</button>)}
+            </div>}
             <ProjectTreeFilters project={project} filters={treeFilters} onChange={setTreeFilters}/>
             {!history&&project.mode!=='regular'&&<button type="button" className="icon-btn project-questionnaire-toggle" aria-label={questionnaireOpen?'收起问卷':'展开问卷'} title={questionnaireOpen?'收起问卷':'展开问卷'} onClick={()=>setQuestionnaireOpen(old=>!old)}>{questionnaireOpen?<PanelRightClose size={19}/>:<PanelRightOpen size={19}/>}</button>}
           </div>
