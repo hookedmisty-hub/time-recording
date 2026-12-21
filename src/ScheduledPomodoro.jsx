@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {createPortal} from 'react-dom'
 import CurrentFocusIntent from './CurrentFocusIntent.jsx'
 import PixelTrainScene from './PixelTrainScene.jsx'
@@ -8,7 +8,9 @@ import {Check,Maximize,Minimize,PanelLeftOpen,RotateCcw,TrainFront} from 'lucide
 import {isUncategorized} from './categories.js'
 import {hasFocusState,moodEmoji,POMODORO_GOAL_LIMIT,toggleFocusState} from './pomodoro.js'
 import {duePomodoroCue,playPomodoroCue} from './pomodoroAudio.js'
-import {advanceScheduledRide,boardScheduledRide,confirmScheduledPresence,restoreScheduledSession,saveScheduledSession,scheduledSlot,leaveScheduledRide,updateScheduledGoal,confirmScheduledGoal,scheduledGoalTrail,updateScheduledCategory,updateScheduledRating} from './scheduledPomodoro.js'
+import {advanceScheduledRide,boardScheduledRide,confirmScheduledPresence,createScheduledSessionStore,scheduledSlot,leaveScheduledRide,updateScheduledGoal,confirmScheduledGoal,scheduledGoalTrail,updateScheduledCategory,updateScheduledRating} from './scheduledPomodoro.js'
+
+const scheduledStore=createScheduledSessionStore()
 
 const clockLabel=time=>new Date(time).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
 const countdown=ms=>{
@@ -18,18 +20,27 @@ const countdown=ms=>{
 
 export default function ScheduledPomodoro({visible,onStatusChange,clockContainer,controlsContainer,intentContainer,stateContainer,categories,plannedTodos,quickTodos,onExpandTodos,confirmSession,history,today,previousFocus,saveRatings}){
  const [now,setNow]=useState(Date.now)
- const [restored]=useState(()=>restoreScheduledSession(now))
- const [model,setModel]=useState(restored.model)
+ const {model,ratingFollowUp}=useSyncExternalStore(scheduledStore.subscribe,scheduledStore.getSnapshot)
+ const setModel=useCallback(update=>scheduledStore.transact(current=>{
+  const model=update(current.model)
+  return model===current.model?current:{...current,model}
+ }),[])
+ const setRatingFollowUp=update=>scheduledStore.transact(current=>{
+  const ratingFollowUp=typeof update==='function'?update(current.ratingFollowUp):update
+  return ratingFollowUp===current.ratingFollowUp?current:{...current,ratingFollowUp}
+ })
  const [saving,setSaving]=useState(null)
  const [message,setMessage]=useState('')
  const [fullscreen,setFullscreen]=useState(false)
  const fullscreenDialog=useRef(null)
  const fullscreenSurface=useRef(null)
  const nativeFullscreen=useRef(false)
- const [ratingFollowUp,setRatingFollowUp]=useState(restored.ratingFollowUp)
+ const [ratingSaving,setRatingSaving]=useState(false)
  const audio=useRef(null)
  const goalInput=useRef(null)
- const cueRun=useRef(restored.cueRun)
+ const [goalDraft,setGoalDraft]=useState(null)
+ const goalEditSequence=useRef(0)
+ const displayedGoal=goalDraft??model.goal
  const slot=scheduledSlot(now)
  const phase=slot.focus?'focus':'shortBreak'
  const remaining=countdown((slot.focus?slot.focusEnd:slot.end)-now)
@@ -64,15 +75,19 @@ export default function ScheduledPomodoro({visible,onStatusChange,clockContainer
  useEffect(()=>{if(!visible&&fullscreen)closeFullscreen()},[visible,fullscreen,closeFullscreen])
  const statusRemaining=aboard||awaitingConfirmation?remaining:null
  useLayoutEffect(()=>{onStatusChange({aboard,pending:awaitingConfirmation,remaining:statusRemaining})},[aboard,awaitingConfirmation,statusRemaining,onStatusChange])
- useLayoutEffect(()=>{
-  saveScheduledSession({model,ratingFollowUp,cueRun:cueRun.current})
- },[model,ratingFollowUp])
+ useEffect(()=>{
+  // Promote a pre-existing tab-local session once without overwriting a shared ride.
+  void setModel(current=>advanceScheduledRide(current,Date.now()))
+ },[setModel])
 
  useEffect(()=>{
   if(!pending||saving||!Object.hasOwn(history?.sessions??{},pending.id))return
   const recorded=history.attempts?.[pending.id]?.focusState
-  if(!recorded?.energy||!recorded?.mood)setRatingFollowUp(current=>current??{id:pending.id,value:recorded??{}})
-  setModel(current=>current.pending?.id===pending.id?{...current,pending:null}:current)
+  void scheduledStore.transact(current=>{
+   if(current.model.pending?.id!==pending.id)return current
+   return {...current,model:{...current.model,pending:null},
+    ratingFollowUp:!recorded?.energy||!recorded?.mood?current.ratingFollowUp??{id:pending.id,value:recorded??{}}:current.ratingFollowUp}
+  })
  },[pending,saving,history])
 
  useEffect(()=>{
@@ -80,13 +95,13 @@ export default function ScheduledPomodoro({visible,onStatusChange,clockContainer
   const refresh=()=>{
    const at=Date.now()
    setNow(at)
-   setModel(current=>advanceScheduledRide(current,at))
+   void setModel(current=>advanceScheduledRide(current,Date.now()))
   }
   refresh()
   const id=window.setInterval(refresh,250)
   document.addEventListener('visibilitychange',refresh)
   return ()=>{window.clearInterval(id);document.removeEventListener('visibilitychange',refresh)}
- },[visible,aboard,awaitingConfirmation])
+ },[visible,aboard,awaitingConfirmation,setModel])
  const enableAudio=useCallback(()=>{
   try{
    audio.current??=new AudioContext()
@@ -109,30 +124,34 @@ export default function ScheduledPomodoro({visible,onStatusChange,clockContainer
  },[aboard,enableAudio])
  useEffect(()=>{
   const context=audio.current
-  if(!aboard){
-   if(model.stopReason==='missedConfirmation'&&context?.state==='running'&&duePomodoroCue(cueRun.current,now)==='finishPlayed')playPomodoroCue(context,cueRun.current.phase,'finishPlayed')
-   cueRun.current=null
-   return
-  }
   if(context?.state!=='running')return
-  const deadline=slot.focus?slot.focusEnd:slot.end
-  let run=cueRun.current
-  if(run&&run.deadline!==deadline){
-   if(duePomodoroCue(run,now)==='finishPlayed')playPomodoroCue(context,run.phase,'finishPlayed')
-   run=null
-  }
-  if(!run)run={phase,deadline,startedAt:slot.focus?slot.start:slot.focusEnd}
-  const restWarning=pending&&!pending.presenceConfirmed&&!slot.focus&&pending.confirmUntil-now<=60_000&&pending.confirmUntil>now&&now-(run.lastConfirmWarningAt??-Infinity)>=3000
-  const cue=duePomodoroCue(run,now)??(restWarning?'confirmWarning':null)
-  if(cue){
-   playPomodoroCue(context,phase,cue)
-   if(cue==='countdown')run.lastCountdownAt=now
-   else if(cue==='confirmWarning')run.lastConfirmWarningAt=now
-   else run[cue]=true
-  }
-  cueRun.current=run
-  if(cue)saveScheduledSession({model,ratingFollowUp,cueRun:run})
- },[aboard,now,phase,slot.start,slot.focusEnd,slot.end,slot.focus,model,ratingFollowUp])
+  void scheduledStore.transact(current=>{
+   const at=Date.now()
+   const slot=scheduledSlot(at)
+   const model=current.model
+   const pending=model.pending
+   let run=current.cueRun
+   if(!model.ride){
+    if(!run)return current
+    if(model.stopReason==='missedConfirmation'&&duePomodoroCue(run,at)==='finishPlayed')playPomodoroCue(context,run.phase,'finishPlayed')
+    return {...current,cueRun:null}
+   }
+   const phase=slot.focus?'focus':'shortBreak'
+   const deadline=slot.focus?slot.focusEnd:slot.end
+   if(run&&run.deadline!==deadline){
+    if(duePomodoroCue(run,at)==='finishPlayed')playPomodoroCue(context,run.phase,'finishPlayed')
+    run=null
+   }
+   if(!run)run={phase,deadline,startedAt:slot.focus?slot.start:slot.focusEnd}
+   const restWarning=pending&&!pending.presenceConfirmed&&!slot.focus&&pending.confirmUntil-at<=60_000&&pending.confirmUntil>at&&at-(run.lastConfirmWarningAt??-Infinity)>=3000
+   const cue=duePomodoroCue(run,at)??(restWarning?'confirmWarning':null)
+   if(cue){
+    playPomodoroCue(context,phase,cue)
+    run=cue==='countdown'?{...run,lastCountdownAt:at}:cue==='confirmWarning'?{...run,lastConfirmWarningAt:at}:{...run,[cue]:true}
+   }
+   return run===current.cueRun?current:{...current,cueRun:run}
+  })
+ },[aboard,now,model])
  useEffect(()=>{
   if(!aboard)return
   const previous=document.title
@@ -144,23 +163,32 @@ export default function ScheduledPomodoro({visible,onStatusChange,clockContainer
   enableAudio()
   const at=Date.now()
   setNow(at);setMessage('')
-  setModel(current=>boardScheduledRide(current,at))
+  void setModel(current=>current.ride?current:boardScheduledRide(current,at))
  }
  const leave=()=>{
   const at=Date.now()
-  cueRun.current=null
-  setNow(at);setModel(current=>leaveScheduledRide(current,at));setMessage('已下车')
+  setNow(at);setMessage('已下车')
+  void scheduledStore.transact(current=>current.model.ride?{...current,model:leaveScheduledRide(current.model,at),cueRun:null}:current)
  }
  const confirm=async()=>{
   const at=Date.now()
   if(!pending||saving||at<pending.availableAt||at>=pending.confirmUntil)return
-  setModel(current=>confirmScheduledPresence(current,pending.id,at))
   setSaving(pending.id);setMessage('')
   try{
-   await confirmSession(pending)
-   if(pending.units&&(!pending.focusState?.energy||!pending.focusState?.mood))setRatingFollowUp({id:pending.id,value:pending.focusState??{}})
-   setModel(current=>current.pending?.id===pending.id?{...current,pending:null}:current)
-   setMessage(pending.units?`已确认 ${pending.units} 个番茄`:'已添加专注活动记录')
+   let session=null
+   await scheduledStore.transact(current=>{
+    const model=confirmScheduledPresence(current.model,pending.id,Date.now())
+    if(model.pending?.id===pending.id&&model.pending.presenceConfirmed&&Date.now()<model.pending.confirmUntil)session=model.pending
+    return model===current.model?current:{...current,model}
+   })
+   if(!session)return
+   await confirmSession(session)
+   await scheduledStore.transact(current=>{
+    if(current.model.pending?.id!==session.id)return current
+    return {...current,model:{...current.model,pending:null},
+     ratingFollowUp:session.units&&(!session.focusState?.energy||!session.focusState?.mood)?{id:session.id,value:session.focusState??{}}:current.ratingFollowUp}
+   })
+   setMessage(session.units?`已确认 ${session.units} 个番茄`:'已添加专注活动记录')
   }catch{setMessage('保存失败，请重试。')}
   finally{setSaving(null)}
  }
@@ -170,20 +198,28 @@ export default function ScheduledPomodoro({visible,onStatusChange,clockContainer
   setModel(current=>updateScheduledRating(current,metric,level,at))
  }
  const finishRatings=async()=>{
-  if(!ratingFollowUp||ratingFollowUp.saving)return
+  if(!ratingFollowUp||ratingSaving)return
   const {id,value}=ratingFollowUp
-  setRatingFollowUp({...ratingFollowUp,saving:true,error:false})
+  setRatingSaving(true)
   try{
    await saveRatings(id,value)
-   setRatingFollowUp(current=>current?.id===id?null:current)
-  }catch{setRatingFollowUp(current=>current?.id===id?{...current,saving:false,error:true}:current)}
+   await setRatingFollowUp(current=>current?.id===id?null:current)
+  }catch{await setRatingFollowUp(current=>current?.id===id?{...current,error:true}:current)}
+  finally{setRatingSaving(false)}
  }
  const ratingValue=pending?pending.focusState:model.leg?model.leg.focusStateBefore:model.nextFocusState
  const ratingLabel=pending?'结束时状态':model.leg?'开始时状态':'当前状态'
+ const updateGoalDraft=(goal,update)=>{
+  const sequence=++goalEditSequence.current
+  setGoalDraft(goal)
+  void setModel(update).finally(()=>{
+   if(goalEditSequence.current===sequence)setGoalDraft(null)
+  })
+ }
  const setGoal=goal=>{
   const at=Date.now()
   setNow(at)
-  setModel(current=>updateScheduledGoal(current,goal,at))
+  updateGoalDraft(goal,current=>updateScheduledGoal(current,goal,at))
  }
  const setCategory=categoryId=>{
   const at=Date.now()
@@ -196,8 +232,8 @@ export default function ScheduledPomodoro({visible,onStatusChange,clockContainer
   setModel(current=>confirmScheduledGoal(current,at))
  }
  const goalHistory=model.leg?.goalHistory??model.nextGoalHistory
- const trail=scheduledGoalTrail(goalHistory,model.goal)
- const confirmedGoal=Boolean(model.goal.trim()&&goalHistory.at(-1)===model.goal.trim())
+ const trail=scheduledGoalTrail(goalHistory,displayedGoal)
+ const confirmedGoal=Boolean(displayedGoal.trim()&&goalHistory.at(-1)===displayedGoal.trim())
  const completedIntents=Object.entries(history?.intents??{}).filter(([id,intent])=>
   id.startsWith('scheduled-')&&intent.date===today&&Object.hasOwn(history?.sessions??{},id))
   .sort(([,a],[,b])=>a.startedAt-b.startedAt)
@@ -209,27 +245,28 @@ export default function ScheduledPomodoro({visible,onStatusChange,clockContainer
   const at=Date.now()
   const categoryId=categories.some(category=>category.id===reusableFocus.categoryId&&!isUncategorized(category))?reusableFocus.categoryId:''
   setNow(at)
-  setModel(current=>updateScheduledCategory(updateScheduledGoal(current,reusableFocus.goal??'',at),categoryId,at))
+  const goal=reusableFocus.goal??''
+  updateGoalDraft(goal,current=>updateScheduledCategory(updateScheduledGoal(current,goal,at),categoryId,at))
   goalInput.current?.focus()
  }
  const nextDepartures=[slot.end,scheduledSlot(slot.end).end]
  const intentFields=<div className="focus-dashboard-fields">
      <div className="pomodoro-goal-input focus-intent-input scheduled-goal-input">
-      <input ref={goalInput} id="scheduled-goal" aria-label={aboard&&!slot.focus?'下一班意图':'专注意图'} maxLength={POMODORO_GOAL_LIMIT} placeholder="写下当前意图（可选）" value={model.goal} onChange={event=>setGoal(event.target.value)}/>
+      <input ref={goalInput} id="scheduled-goal" aria-label={aboard&&!slot.focus?'下一班意图':'专注意图'} maxLength={POMODORO_GOAL_LIMIT} placeholder="写下当前意图（可选）" value={displayedGoal} onChange={event=>setGoal(event.target.value)}/>
       {(plannedTodos.length>0||quickTodos.length>0)&&<TodoGoalPicker plannedTodos={plannedTodos} quickTodos={quickTodos}
        label="从今日待办选择意图" onChoose={text=>{setGoal(text.slice(0,POMODORO_GOAL_LIMIT));goalInput.current?.focus()}}/>}
       <button type="button" className="focus-intent-reuse" aria-label="意图沿用上一轮" title="沿用上一轮目标和分类"
        disabled={!reusableFocus?.goal&&!reusableFocus?.categoryId} onClick={reusePrevious}><RotateCcw size={15} aria-hidden="true"/></button>
      </div>
-     <button type="button" className="secondary scheduled-confirm-goal" aria-label="确认专注意图" title={confirmedGoal?'意图已确认':'确认专注意图'} disabled={!model.goal.trim()||confirmedGoal} onClick={confirmGoal}><Check size={17} aria-hidden="true"/></button>
+     <button type="button" className="secondary scheduled-confirm-goal" aria-label="确认专注意图" title={confirmedGoal?'意图已确认':'确认专注意图'} disabled={!displayedGoal.trim()||confirmedGoal} onClick={confirmGoal}><Check size={17} aria-hidden="true"/></button>
      <select aria-label="记录分类" value={model.categoryId} onChange={event=>setCategory(event.target.value)}><option value="">未分类</option>{categories.filter(category=>!isUncategorized(category)).map(category=><option key={category.id} value={category.id}>{category.name}</option>)}</select>
     </div>
  const rideStatus=aboard?'已上车 · 自动续班':model.stopReason==='missedConfirmation'?'确认超时 · 已下车':'未上车'
  const rideButton=<button type="button" className={aboard?'secondary scheduled-leave':'primary scheduled-board'} onClick={aboard?leave:board}><TrainFront size={17} aria-hidden="true"/>{aboard?'下车':'上车'}</button>
  const confirmationPanel=pending&&<div className="scheduled-confirm" role="status"><div><strong>{pending.units?`待确认 · ${pending.units} 个番茄`:'待确认 · 专注记录'}</strong><small>{clockLabel(pending.startedAt)}–{clockLabel(pending.finishedAt)} · {clockLabel(pending.confirmUntil)} 前确认{aboard?'，否则自动下车':''}</small>{pending.goalHistory.length>0&&<div className="scheduled-goal-trail">{pending.goalHistory.join(' → ')}</div>}</div><button className="primary" type="button" disabled={Boolean(saving)||now<pending.availableAt||now>=pending.confirmUntil} onClick={confirm}>{now<pending.availableAt?'短休时确认':saving?'保存中…':'确认完成'}</button></div>
  const followUpPanel=ratingFollowUp&&<section className="scheduled-rating-followup" aria-label="补填番茄状态">
-    <FocusHeaderRatings label="补填结束时状态" value={ratingFollowUp.value} onChange={ratingFollowUp.saving?undefined:(metric,level)=>setRatingFollowUp(current=>({...current,value:toggleFocusState(current.value,metric,level)}))}/>
-    <div className="actions"><button type="button" className="secondary" disabled={ratingFollowUp.saving} onClick={()=>setRatingFollowUp(null)}>跳过</button><button type="button" className="primary" disabled={ratingFollowUp.saving||!hasFocusState(ratingFollowUp.value)} onClick={finishRatings}>保存</button></div>
+    <FocusHeaderRatings label="补填结束时状态" value={ratingFollowUp.value} onChange={ratingSaving?undefined:(metric,level)=>setRatingFollowUp(current=>current?.id===ratingFollowUp.id?{...current,value:toggleFocusState(current.value,metric,level)}:current)}/>
+    <div className="actions"><button type="button" className="secondary" disabled={ratingSaving} onClick={()=>setRatingFollowUp(current=>current?.id===ratingFollowUp.id?null:current)}>跳过</button><button type="button" className="primary" disabled={ratingSaving||!hasFocusState(ratingFollowUp.value)} onClick={finishRatings}>保存</button></div>
     {ratingFollowUp.error&&<p className="form-error" role="alert">状态保存失败，请重试。</p>}
    </section>
  const track=<div className="scheduled-track" role="progressbar" aria-label="当前班次进度" aria-valuemin={0} aria-valuemax={30} aria-valuenow={Math.min(30,Math.floor((now-slot.start)/60000))}>
@@ -285,7 +322,7 @@ export default function ScheduledPomodoro({visible,onStatusChange,clockContainer
     <div className="scheduled-fullscreen-main">
      <div className="scheduled-fullscreen-heading">
       <span>{clockLabel(slot.start)} – {clockLabel(slot.end)}</span>
-      {slot.focus?<p className="scheduled-fullscreen-goal">{trail.join(' → ')||'专注'}</p>:
+      {slot.focus?<p className="scheduled-fullscreen-goal">{trail.at(-1)||'专注'}</p>:
        <output className="scheduled-fullscreen-rest" role="timer" aria-label="休息剩余时间" aria-live="off">{remaining}</output>}
      </div>
      <div className="scheduled-fullscreen-scene"><PixelTrainScene slot={slot}/>{track}</div>

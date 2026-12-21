@@ -145,7 +145,8 @@ export function createPomodoroStore({local=availableStorage('localStorage'),sess
    // A departure has a stable ID across tabs; confirming the same train twice does not add records.
    const previous=local?readPomodoroHistory(local):undefined
    if(previous?.sessions?.[session.id]&&previous.attempts?.[session.id]?.status==='confirmed')return
-   recordFocus({...session,confirmedAt:session.finishedAt},session.goal,session.categoryId)
+   const goal=session.goalHistory?.join(' → ')||session.goal
+   recordFocus({...session,confirmedAt:session.finishedAt},goal,session.categoryId)
    if(!session.units)return
    saveHistory(scheduledFocusHistory(session))
    if(historyFailed)throw new Error('番茄记录保存失败')

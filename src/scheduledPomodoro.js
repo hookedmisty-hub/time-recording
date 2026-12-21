@@ -23,29 +23,37 @@ const SCHEDULED_VIEW_KEY='time-recording-scheduled-view-v1'
 const SCHEDULED_SESSION_KEY='time-recording-scheduled-session-v1'
 const SCHEDULED_LOCATION_KEY='time-recording-scheduled-location-v1'
 
+function availableStorage(name){
+ try{return globalThis[name]??null}
+ catch{return null}
+}
+
+function readRaw(storage,key){
+ try{return storage?.getItem(key)??null}
+ catch{return null}
+}
+
 export function scheduledViewSaved(storage){
- try{return (storage??globalThis.sessionStorage)?.getItem(SCHEDULED_VIEW_KEY)==='1'}
- catch{return false}
+ const saved=readRaw(storage??availableStorage('sessionStorage'),SCHEDULED_VIEW_KEY)
+ if(saved!==null)return saved==='1'
+ const status=scheduledSessionStatus(Date.now(),storage)
+ return status.aboard||status.pending
 }
 
 export function saveScheduledView(active,storage){
- try{
-  const target=storage??globalThis.sessionStorage
-  if(active)target?.setItem(SCHEDULED_VIEW_KEY,'1')
-  else target?.removeItem(SCHEDULED_VIEW_KEY)
- }catch{/* The timer remains usable without session storage. */}
+ try{(storage??availableStorage('sessionStorage'))?.setItem(SCHEDULED_VIEW_KEY,active?'1':'0')}
+ catch{/* The timer remains usable without session storage. */}
 }
 
 export function saveScheduledLocation(inFocus,storage){
- try{(storage??globalThis.sessionStorage)?.setItem(SCHEDULED_LOCATION_KEY,inFocus?'focus':'home')}
+ try{(storage??availableStorage('sessionStorage'))?.setItem(SCHEDULED_LOCATION_KEY,inFocus?'focus':'home')}
  catch{/* Storage may be unavailable. */}
 }
 
 export function scheduledFocusPageSaved(storage){
  const status=scheduledSessionStatus(Date.now(),storage)
  if(!scheduledViewSaved(storage)&&!status.aboard&&!status.pending)return false
- try{return (storage??globalThis.sessionStorage)?.getItem(SCHEDULED_LOCATION_KEY)!=='home'}
- catch{return false}
+ return readRaw(storage??availableStorage('sessionStorage'),SCHEDULED_LOCATION_KEY)!=='home'
 }
 
 export function scheduledSessionStatus(now=Date.now(),storage){
@@ -53,25 +61,67 @@ export function scheduledSessionStatus(now=Date.now(),storage){
  return {aboard:Boolean(model.ride),pending:Boolean(model.pending)}
 }
 
-export function restoreScheduledSession(now=Date.now(),storage){
+function decodeScheduledSession(raw){
  const empty={model:initialScheduledRide(),ratingFollowUp:null,cueRun:null}
  try{
-  const saved=JSON.parse((storage??globalThis.sessionStorage)?.getItem(SCHEDULED_SESSION_KEY)??'null')
+  const saved=JSON.parse(raw??'null')
   if(!saved?.model)return empty
   const model={...empty.model,...saved.model}
   if(typeof model.goal!=='string'||!Array.isArray(model.nextGoalHistory)||
    (model.ride&&!Number.isFinite(model.ride.joinedAt))||
    (model.leg&&(!Number.isFinite(model.leg.startedAt)||!Number.isFinite(model.leg.finishedAt)||!Array.isArray(model.leg.goalHistory)))||
    (model.pending&&(!Number.isFinite(model.pending.confirmUntil)||!Array.isArray(model.pending.goalHistory))))return empty
-  return {model:advanceScheduledRide(model,now),
-   ratingFollowUp:saved.ratingFollowUp?{...saved.ratingFollowUp,saving:false}:null,
-   cueRun:saved.cueRun??null}
+  return {model,ratingFollowUp:saved.ratingFollowUp?{...saved.ratingFollowUp,saving:false}:null,cueRun:saved.cueRun??null}
  }catch{return empty}
 }
 
-export function saveScheduledSession(session,storage){
- try{(storage??globalThis.sessionStorage)?.setItem(SCHEDULED_SESSION_KEY,JSON.stringify(session))}
- catch{/* The timer remains usable without session storage. */}
+function sessionRaw(local,legacy){
+ return readRaw(local,SCHEDULED_SESSION_KEY)??readRaw(legacy,SCHEDULED_SESSION_KEY)
+}
+
+export function restoreScheduledSession(now=Date.now(),storage){
+ const saved=decodeScheduledSession(storage?readRaw(storage,SCHEDULED_SESSION_KEY):
+  sessionRaw(availableStorage('localStorage'),availableStorage('sessionStorage')))
+ return {...saved,model:advanceScheduledRide(saved.model,now)}
+}
+
+export function createScheduledSessionStore({local=availableStorage('localStorage'),legacy=availableStorage('sessionStorage'),
+ locks=globalThis.navigator?.locks,events=globalThis.window}={}){
+ const storage=local??legacy
+ let cachedRaw=sessionRaw(local,legacy),cached=decodeScheduledSession(cachedRaw),memory=null
+ const listeners=new Set()
+ function getSnapshot(){
+  const raw=memory??sessionRaw(local,legacy)
+  if(raw!==cachedRaw){cachedRaw=raw;cached=decodeScheduledSession(raw)}
+  return cached
+ }
+ function subscribe(listener){
+  const changed=event=>{if(event.key===SCHEDULED_SESSION_KEY||event.key===null)listener()}
+  listeners.add(listener)
+  events?.addEventListener('storage',changed)
+  return ()=>{listeners.delete(listener);events?.removeEventListener('storage',changed)}
+ }
+ function transact(update){
+  const apply=()=>{
+   const current=getSnapshot()
+   const next=update(current)
+   const needsMigration=local&&readRaw(local,SCHEDULED_SESSION_KEY)===null&&readRaw(legacy,SCHEDULED_SESSION_KEY)!==null
+   if(next===current&&!needsMigration)return current
+   const raw=JSON.stringify(next)
+   if(raw!==cachedRaw||needsMigration){
+    try{
+     if(storage){storage.setItem(SCHEDULED_SESSION_KEY,raw);memory=null}
+     else memory=raw
+    }catch{memory=raw}
+    if(local&&memory===null)try{legacy?.removeItem(SCHEDULED_SESSION_KEY)}catch{/* The shared copy takes precedence. */}
+    cachedRaw=raw;cached=next
+    for(const listener of listeners)listener()
+   }
+   return next
+  }
+  return locks&&local?locks.request(SCHEDULED_SESSION_KEY,apply):Promise.resolve().then(apply)
+ }
+ return {getSnapshot,subscribe,transact}
 }
 
 export function scheduledGoalTrail(history,goal){
