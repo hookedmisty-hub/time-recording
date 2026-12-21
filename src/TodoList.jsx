@@ -2,11 +2,12 @@ import {useState} from 'react'
 import {PlannedTodos,summarizeDailyTodos} from './ActivityPlanner.jsx'
 import {plannedTodoRows} from './activityOutline.js'
 import {Check,Plus,Trash2,Pencil,ListTodo,PanelLeftClose} from 'lucide-react'
-export default function TodoList({items,onChange,viewFirst=false,activityPlan,onCollapse}){
+export default function TodoList({items,onChange,viewFirst=false,activityPlan,onCollapse,allowQuickAdd=false}){
  const planned=plannedTodoRows(activityPlan?.activities??[])
  const {done,total}=summarizeDailyTodos(items,planned)
  const [editingList,setEditingList]=useState(false)
  const canEdit=!viewFirst||editingList
+ const canAdd=canEdit||allowQuickAdd
  const [editing,setEditing]=useState(null)
  const [text,setText]=useState(''),[error,setError]=useState('')
  const save=next=>{try{onChange(next);setError('');return true}catch{setError('待办保存失败，浏览器存储不可用。');return false}}
@@ -45,17 +46,17 @@ export default function TodoList({items,onChange,viewFirst=false,activityPlan,on
    </button>}
   </div>
   {planned.length>0&&<PlannedTodos activityPlan={activityPlan}/>}
-  {(items.length>0||canEdit)&&<section className="todo-quick" aria-label="快捷待办">
+  {(items.length>0||canAdd)&&<section className="todo-quick" aria-label="快捷待办">
    {planned.length>0&&<h3>快捷待办</h3>}
    {renderQuick(items)}
-   {canEdit&&<form className="todo-form todo-quick-form" onSubmit={add}>
+   {canAdd&&<form className="todo-form todo-quick-form" onSubmit={add}>
     <input aria-label="新增待办内容" maxLength={160}
-     placeholder={items.length>=5?'快捷待办已满 5 条':'添加一条待办'}
+     placeholder={items.length>=5?'快捷待办已满 5 条':'添加一条快捷待办'}
      value={text} onChange={e=>setText(e.target.value)} disabled={items.length>=5}/>
     <button aria-label="添加待办" className="icon-btn" type="submit" disabled={items.length>=5||!text.trim()}><Plus size={16}/></button>
    </form>}
   </section>}
   {error&&<p className="form-error" role="alert">{error}</p>}
-  {!planned.length&&!items.length&&!canEdit&&<p className="todo-empty">暂无待办</p>}
+  {!planned.length&&!items.length&&!canAdd&&<p className="todo-empty">暂无待办</p>}
  </section>
 }

@@ -647,7 +647,7 @@ function App(){
     <DayReview date={yesterday} day={preferences.activityPlanning?.days[yesterday]} collapsible
      quickTodos={todos[yesterday]??[]} completed={pomodoroHistory ? pomodoroHistory.byDate[yesterday]??0 : null}
      ratings={summarizePomodoroRatings(pomodoroHistory?.archive,[yesterday]).overall}/>
-    <TodoList key={`plan-${date}`} activityPlan={activityPlan} items={todos[date]||[]} viewFirst onChange={saveTodos}/>
+    <TodoList key={`plan-${date}`} activityPlan={activityPlan} items={todos[date]||[]} viewFirst allowQuickAdd onChange={saveTodos}/>
    </div>
    <DailyActivityPlanning key={date} activityPlan={activityPlan} onOpenProjects={()=>{setSelectedPlanningProject(null);setTab('project-planning')}} completed={pomodoroHistory ? pomodoroHistory.byDate[date] ?? 0 : null}/>
   </>}
