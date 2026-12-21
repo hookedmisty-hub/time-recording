@@ -316,11 +316,13 @@ const validFocusClock=value=>value&&validHistoryDate(value.date)&&typeof value.t
 const validIntent=detail=>validFocusClock(detail)&&Number.isSafeInteger(detail.startedAt)&&detail.startedAt>0&&
  typeof detail.goal==='string'&&Boolean(detail.goal.trim())&&detail.goal.length<=POMODORO_GOAL_LIMIT&&
  (detail.categoryId===undefined||typeof detail.categoryId==='string')&&
+ (detail.goalHistory===undefined||Array.isArray(detail.goalHistory)&&detail.goalHistory.length>0&&
+  detail.goalHistory.every(goal=>typeof goal==='string'&&Boolean(goal)&&goal===cleanGoal(goal))&&detail.goalHistory.at(-1)===detail.goal)&&
  (detail.focusStateBefore===undefined||validFocusState(detail.focusStateBefore))
 const validAttempt=detail=>validFocusClock(detail)&&Object.hasOwn(attemptStatusRank,detail.status)&&
  (detail.start===undefined||validFocusClock(detail.start))&&(detail.focusState===undefined||validFocusState(detail.focusState))&&
  (detail.focusStateBefore===undefined||validFocusState(detail.focusStateBefore))&&
- (detail.units===undefined||detail.status==='confirmed'&&detail.units===1.5)&&
+ (detail.units===undefined||detail.status==='confirmed'&&(detail.units===0.5||detail.units===1.5))&&
  (detail.goalCompleted===undefined||detail.status==='confirmed'&&typeof detail.goalCompleted==='boolean')&&
  (detail.goalOutcome===undefined||detail.status==='confirmed'&&Boolean(cleanGoalOutcome(detail.goalOutcome))&&
   (detail.goalOutcome.note===undefined||POMODORO_GOAL_OUTCOMES[detail.goalOutcome.status].allowsNote&&
@@ -429,6 +431,16 @@ export function listPomodoroAttempts(history,date,pending){
   if(detail.date===date)entries.push({...detail,id:pending.id})
  }
  return entries.sort((a,b)=>b.time.localeCompare(a.time)||a.id.localeCompare(b.id))
+}
+
+export function scheduledFocusHistory(session){
+ const {id,startedAt,finishedAt,goal,goalHistory,categoryId,units,focusStateBefore,focusState}=session
+ const detail=focusDetail(session,'confirmed',finishedAt)
+ return {completedFocusId:id,completedFocusAt:finishedAt,
+  lastFocusAttempt:{id,...detail,...(units===0.5?{units}:{}),
+   ...(hasFocusState(focusStateBefore)?{focusStateBefore}:{}),...(hasFocusState(focusState)?{focusState}:{})},
+  ...(goal?{lastIntent:{id,...focusClockAt(startedAt),startedAt,goal:cleanGoal(goal),categoryId,
+   ...(goalHistory?.length>1?{goalHistory}:{}),...(hasFocusState(focusStateBefore)?{focusStateBefore}:{})}}:{})}
 }
 
 export function summarizePomodoroHistory(history){

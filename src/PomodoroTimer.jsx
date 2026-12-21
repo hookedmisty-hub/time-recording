@@ -1,9 +1,14 @@
 import {estimatePomodoroBudget,selectedBudgetHours} from './pomodoroBudget.js'
 import {emptyBudget} from './activityPlanning.js'
-import {useCallback,useEffect,useId,useMemo,useRef,useState,useSyncExternalStore} from 'react'
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
 import {createPortal} from 'react-dom'
-import {BookOpen,BriefcaseBusiness,Check,ChevronDown,ClipboardList,createLucideIcon,Maximize,Minimize,PanelLeftOpen,RotateCcw,X} from 'lucide-react'
-import {hasFocusState,isEarlyFocusAbandon,moodEmoji,readPomodoroHistory,summarizePomodoroHistory,listPomodoroAttempts,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_STATE_LEVELS,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt,toggleFocusState} from './pomodoro.js'
+import ScheduledPomodoro from './ScheduledPomodoro.jsx'
+import {scheduledViewSaved,saveScheduledView,saveScheduledLocation,scheduledSessionStatus} from './scheduledPomodoro.js'
+import CurrentFocusIntent from './CurrentFocusIntent.jsx'
+import TodoGoalPicker from './TodoGoalPicker.jsx'
+import {focusStateMetrics,FocusRatingLevels,FocusHeaderRatings} from './FocusRatings.jsx'
+import {BookOpen,BriefcaseBusiness,Check,ChevronDown,ClipboardList,createLucideIcon,Maximize,Minimize,PanelLeftOpen,RotateCcw,TrainFront,X} from 'lucide-react'
+import {hasFocusState,isEarlyFocusAbandon,moodEmoji,readPomodoroHistory,summarizePomodoroHistory,listPomodoroAttempts,POMODORO_CONFIRM_MS,POMODORO_GOAL_LIMIT,POMODORO_HISTORY_PREFIX,POMODORO_PHASES,pomodoroRemaining,pomodoroRoundCount,pomodoroStreakExpiresAt,toggleFocusState} from './pomodoro.js'
 import {duePomodoroCue,POMODORO_SOUND_GRACE_MS,POMODORO_WARNING_BEATS_MS} from './pomodoroAudio.js'
 import {createPomodoroStore,POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
 import {isUncategorized,workCategory} from './categories.js'
@@ -78,45 +83,6 @@ export function usePomodoroHistory(){
 }
 
 const attemptLabels={confirmed:'已确认',pending:'待确认',unconfirmed:'未确认',abandoned:'已放弃'}
-const focusStateMetrics=[
- {key:'energy',label:'身心电量',icon:'🔋',descriptions:[
-  '极度疲惫，无法处理信息',
-  '身体沉重，极度困倦',
-  '身体乏力，注意力涣散',
-  '略显沉重，思维迟缓',
-  '轻微疲惫，注意力一般',
-  '身体正常，思维清晰',
-  '状态良好，容易专注',
-  '精力充足，思维活跃',
-  '身体轻快，思维敏捷',
-  '活力满满，头脑敏锐',
- ]},
- {key:'mood',label:'愉悦值',icon:'😊',descriptions:[
-  '感到明显的不愉快',
-  '感到一些不愉快',
-  '没有愉悦感',
-  '刚能觉察一丝愉悦',
-  '有一点愉悦感',
-  '有一些愉悦感',
-  '愉悦感比较明显',
-  '愉悦感很明显',
-  '愉悦感强烈',
-  '愉悦感非常强烈',
- ]},
-]
-
-function FocusRatingLevels({metric,value,onChange}){
- const {key,label,descriptions}=metric
- return <div className="pomodoro-state-levels" role="group" aria-label={label}>
-  {descriptions.map((description,index)=>{
-   const level=index+1
-   return <button key={level} type="button" aria-label={`${label} ${level} / ${POMODORO_STATE_LEVELS}，${description}`}
-    title={`${level} ${description}`} disabled={!onChange}
-    aria-pressed={value===level} data-filled={level<=(value??0)}
-    onClick={()=>onChange(key,level)}/>
-  })}
- </div>
-}
 
 function FocusState({value,onChange,label:heading}){
  return <section className="pomodoro-state" aria-label={heading}>
@@ -185,13 +151,14 @@ export function PomodoroMetric({date,today,history,budget=emptyBudget}){
         <span aria-hidden="true">→</span>
         <FocusStateSummary value={attempt.focusState} label={attempt.status==='abandoned'?'放弃时':'结束时'} compact/>
        </div>}
+       {history?.archive?.intents?.[attempt.id]?.goalHistory&&<div className="pomodoro-history-goal">{history.archive.intents[attempt.id].goalHistory.join(' → ')}</div>}
        {attempt.goalOutcome&&<div className="pomodoro-history-goal">
         {POMODORO_GOAL_OUTCOMES[attempt.goalOutcome.status].label}
         {attempt.goalOutcome.note&&<> · {attempt.goalOutcome.note}</>}
        </div>}
       </div>
       <span className={`pomodoro-history-status is-${attempt.status}`}>{attempt.status==='confirmed'?<>
-       <span role="img" aria-label={attemptLabels.confirmed}>🍅</span>{attempt.units===1.5&&' × 1.5'}
+       <span role="img" aria-label={attemptLabels.confirmed}>🍅</span>{attempt.units&&` × ${attempt.units}`}
       </>:attemptLabels[attempt.status]}</span>
      </li>)}
     </ul>}
@@ -220,60 +187,6 @@ function GoalOutcomePicker({value,onChange,disabled=false}){
  </fieldset>
 }
 
-function TodoGoalPicker({plannedTodos,quickTodos,onChoose,label='从今日待办选择'}){
- const [open,setOpen]=useState(false)
- const menuId=useId()
- const picker=useRef(null)
- const trigger=useRef(null)
- const groups=[
-  {label:'计划活动',items:plannedTodos.map(item=>({id:item.id,text:item.title}))},
-  {label:'快捷待办',items:quickTodos},
- ].filter(group=>group.items.length)
-
- useEffect(()=>{
-  if(!open)return
-  picker.current.querySelector('[role="menuitem"]')?.focus()
-  const dismiss=event=>{if(!picker.current?.contains(event.target))setOpen(false)}
-  document.addEventListener('pointerdown',dismiss)
-  return ()=>document.removeEventListener('pointerdown',dismiss)
- },[open])
-
- const keyDown=event=>{
-  if(!open)return
-  if(event.key==='Escape'){
-   event.preventDefault()
-   event.stopPropagation()
-   setOpen(false)
-   trigger.current.focus()
-   return
-  }
-  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return
-  event.preventDefault()
-  const items=Array.from(picker.current.querySelectorAll('[role="menuitem"]'))
-  const index=items.indexOf(document.activeElement)
-  const next=event.key==='Home'?0:event.key==='End'?items.length-1:
-   (index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length
-  items[next]?.focus()
- }
-
- return <div ref={picker} onKeyDown={keyDown}
-  onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false)}}>
-  <button ref={trigger} type="button" className="pomodoro-goal-picker" aria-label={label}
-   title={label} aria-haspopup="menu" aria-expanded={open}
-   aria-controls={open?menuId:undefined}
-   onKeyDown={event=>{if(!open&&event.key==='ArrowDown'){event.preventDefault();setOpen(true)}}}
-   onClick={()=>setOpen(value=>!value)}>
-   <ChevronDown size={15} aria-hidden="true"/>
-  </button>
-  {open&&<div id={menuId} className="pomodoro-goal-options" role="menu" aria-label="今日待办">
-   {groups.map(group=><div key={group.label} className="pomodoro-goal-option-group" role="group" aria-label={group.label}>
-    <div className="pomodoro-goal-option-label" aria-hidden="true">{group.label}</div>
-    {group.items.map(item=><button type="button" role="menuitem" tabIndex={-1} key={item.id}
-     onClick={()=>{setOpen(false);onChoose(item.text)}}>{item.text}</button>)}
-   </div>)}
-  </div>}
- </div>
-}
 
 function FocusIntentCard({history,today,blocked,onStart,onExpandTodos,plannedTodos,quickTodos,categories,previousFocus,activeIntent}){
  const [goal,setGoal]=useState('')
@@ -296,16 +209,13 @@ function FocusIntentCard({history,today,blocked,onStart,onExpandTodos,plannedTod
  }
  return <section className="card focus-intent-card" aria-labelledby="focus-intent-title">
   <div className="card-title">{onExpandTodos&&<button type="button" className="icon-btn focus-todo-collapse" aria-label="展开当日待办" title="展开当日待办" aria-expanded="false" aria-controls="focus-todo-panel" onClick={onExpandTodos}><PanelLeftOpen size={17} aria-hidden="true"/></button>}<h2 id="focus-intent-title">专注意图</h2></div>
-  {activeIntent&&<div className="focus-current-intent" role="status">
-   <div className="focus-current-intent-meta"><span>{activeIntent.status}</span><span className="focus-current-intent-elapsed" title={`${activeIntent.time} 开始`}>已专注 {activeIntent.elapsedMinutes} 分钟</span></div>
-   <div className="focus-current-intent-main"><span className="focus-intent-category-dot" style={{backgroundColor:categories.find(category=>category.id===activeIntent.categoryId)?.color??'#64748b'}} title={categories.find(category=>category.id===activeIntent.categoryId)?.name??'未分类'} aria-hidden="true"/><span>{activeIntent.goal}</span></div>
-  </div>}
+  {activeIntent&&<CurrentFocusIntent intent={activeIntent} categories={categories}/>}
   <div className="focus-intent-table">
    <div className="focus-intent-row focus-intent-head"><span>起始时间</span><span>当前意图</span><span/></div>
    {intents.map(([id,intent])=>{
     const category=categories.find(item=>item.id===intent.categoryId)??categories.find(isUncategorized)
     return <div className="focus-intent-row focus-intent-saved" key={id}>
-    <time>{intent.time}</time><div className="focus-intent-text"><span className="focus-intent-category-dot" style={{backgroundColor:category?.color??'#64748b'}} role="img" aria-label={category?.name??'未分类'} title={category?.name??'未分类'}/><span>{intent.goal}</span></div>
+    <time>{intent.time}</time><div className="focus-intent-text"><span className="focus-intent-category-dot" style={{backgroundColor:category?.color??'#64748b'}} role="img" aria-label={category?.name??'未分类'} title={category?.name??'未分类'}/><span>{intent.goalHistory?.join(' → ')??intent.goal}</span></div>
     <span className="focus-intent-mark" aria-label="已确认专注">🍅</span>
    </div>})}
    <form className="focus-intent-row focus-intent-form" onSubmit={submit}>
@@ -333,7 +243,7 @@ function FocusIntentCard({history,today,blocked,onStart,onExpandTodos,plannedTod
  </section>
 }
 
-export default function PomodoroTimer({available,categories,recordFocus,plannedTodos=[],quickTodos=[],inline=false,inlineContainer=null,clockContainer=null,stateContainer=null,confirmationContainer=null,intentContainer=null,intentHistory,today,onExpandTodos}){
+export default function PomodoroTimer({available,showScheduledReminder,onOpenScheduled,categories,recordFocus,plannedTodos=[],quickTodos=[],inline=false,inlineContainer=null,clockContainer=null,stateContainer=null,confirmationContainer=null,intentContainer=null,intentHistory,today,onExpandTodos}){
  const backdropDismiss=useBackdropDismiss()
  const {timer,run,revision}=useSyncExternalStore(pomodoroStore.subscribe,pomodoroStore.getSnapshot)
  const [now,setNow]=useState(()=>Date.now())
@@ -346,6 +256,9 @@ export default function PomodoroTimer({available,categories,recordFocus,plannedT
  const [ratingFollowUp,setRatingFollowUp]=useState(null)
  const [recordError,setRecordError]=useState(null)
  const [focusMode,setFocusMode]=useState(false)
+ const [scheduledView,setScheduledView]=useState(scheduledViewSaved)
+ const [scheduledStatus,setScheduledStatus]=useState(scheduledSessionStatus)
+ const scheduledBusy=scheduledStatus.aboard||scheduledStatus.pending
  const wantsFullscreen=useRef(false)
  const focusModeEntry=useRef(null)
  const focusModeExit=useRef(null)
@@ -536,6 +449,21 @@ export default function PomodoroTimer({available,categories,recordFocus,plannedT
   (POMODORO_GOAL_OUTCOMES[savedGoalOutcome.status].allowsNote&&!savedGoalOutcome.note)))
  const editingEndState=!running&&timer.lastFinished==='focus'&&ratingFollowUp?.id===lastAttempt?.id&&
   lastAttempt?.status==='confirmed'&&(needsRatings||needsGoalOutcome)
+ useEffect(()=>{
+  if(!scheduledBusy&&(running||pendingId))setScheduledView(false)
+ },[running,pendingId,scheduledBusy])
+ const canSwitchToSchedule=scheduledBusy||(!running&&!pending&&!editingEndState)
+ const showSchedule=inline&&scheduledView&&canSwitchToSchedule
+ useLayoutEffect(()=>{saveScheduledView(scheduledView)},[scheduledView])
+ useLayoutEffect(()=>{saveScheduledLocation(inline)},[inline])
+ const openScheduledView=()=>{
+  setScheduledView(true)
+  onOpenScheduled?.()
+ }
+ const focusViewTabs=inline&&<div className="focus-view-tabs" role="group" aria-label="专注模式计时方式">
+  <button type="button" aria-pressed={!showSchedule} onClick={()=>setScheduledView(false)}>手动计时</button>
+  <button type="button" aria-pressed={showSchedule} disabled={!canSwitchToSchedule} onClick={()=>setScheduledView(true)}>自动发车</button>
+ </div>
  const recordMessage=timer.recordResult==='logged'?'已添加专注记录。':timer.recordResult==='partial'?'已记录尚未覆盖的时段。':timer.recordResult==='covered'?'这段时间已有记录，已计入番茄。':''
  const message=timer.lastFinished==='focus'
   ? `${recordMessage}可以开始${POMODORO_PHASES[timer.phase].label}。`
@@ -572,7 +500,7 @@ export default function PomodoroTimer({available,categories,recordFocus,plannedT
 
  const startIntent=async(goal,intentCategoryId)=>{
   const focusStateBefore=startState?.runId===runId?startState?.value:undefined
-  if(running||pending||editingEndState)return false
+  if(running||pending||editingEndState||scheduledBusy)return false
   enableAudio()
   const focusId=crypto.randomUUID()
   setNow(Date.now())
@@ -645,7 +573,7 @@ export default function PomodoroTimer({available,categories,recordFocus,plannedT
      dispatch({type:'extend',focusId:pendingId,finishedAt:pending.finishedAt,goalOutcome})
     }}>再专注 15 分钟</button>}
     {pending&&<button type="button" className="primary" onClick={confirmFocus}>确认完成</button>}
-    {!running&&!pending&&<button type="button" className="primary"
+    {!running&&!pending&&<button type="button" className="primary" disabled={scheduledBusy}
      onClick={()=>{
       enableAudio()
       dispatch({type:'start',goal:isFocus?goal:undefined,categoryId:isFocus?categoryId:undefined,
@@ -749,27 +677,30 @@ export default function PomodoroTimer({available,categories,recordFocus,plannedT
     {pending&&<span className="pomodoro-trigger-time" aria-hidden="true">待确认 · {confirmClock}</span>}
     {status&&<span className="pomodoro-trigger-time">{status}</span>}
    </button>}
-  {inline&&clockContainer&&createPortal(<>
+  {inline&&clockContainer&&createPortal(focusViewTabs,clockContainer)}
+  {showScheduledReminder&&scheduledBusy&&<button type="button" className="secondary scheduled-home-reminder" onClick={openScheduledView} title="返回自动发车">
+   <TrainFront size={17} aria-hidden="true"/><span>{scheduledStatus.pending?'自动发车 · 待确认':'自动发车 · 已上车'}</span>{scheduledStatus.remaining&&<strong>{scheduledStatus.remaining}</strong>}
+  </button>}
+  <ScheduledPomodoro visible={showSchedule} onStatusChange={setScheduledStatus} clockContainer={clockContainer} controlsContainer={inlineContainer} intentContainer={intentContainer} stateContainer={stateContainer}
+   categories={categories} plannedTodos={plannedTodos} quickTodos={quickTodos} onExpandTodos={onExpandTodos} history={intentHistory} today={today} previousFocus={previousFocus}
+   confirmSession={session=>pomodoroStore.confirmScheduledFocus(session,recordFocus)}
+   saveRatings={(id,value)=>pomodoroStore.saveScheduledRatings(id,value)}/>
+  {inline&&!showSchedule&&clockContainer&&createPortal(<>
    <output className="pomodoro-countdown" role="timer" aria-live="off"
     aria-label={pending?'确认剩余时间':'剩余时间'}>{pending?confirmClock:clock}</output>
    <p className="subtitle focus-phase-label" role="status">{phaseStatus}</p>
    {!pending&&<progress className="pomodoro-progress focus-header-progress" aria-label="当前阶段进度" max={totalMs} value={totalMs-remaining}/>}
   </>,clockContainer)}
-  {inline&&stateContainer&&(!running||isFocus)&&(!editingEndState||needsRatings)&&createPortal(<section className="focus-header-ratings" aria-label={pending||editingEndState?'结束时状态':'当前状态'}>
-   <h3>{pending||editingEndState?'结束时状态':'当前状态'}</h3>
-   {focusStateMetrics.map(metric=><div className={`focus-intent-rating is-${metric.key}`} key={metric.key}>
-    <span className="focus-header-rating-icon" aria-hidden="true">{metric.key==='mood'?moodEmoji(headerRatingValue?.mood):metric.icon}</span>
-    <FocusRatingLevels metric={metric} value={headerRatingValue?.[metric.key]} onChange={changeHeaderRating}/>
-   </div>)}
-  </section>,stateContainer)}
-  {inline&&inlineContainer&&createPortal(<div className="focus-header-actions">
+  {inline&&!showSchedule&&stateContainer&&(!running||isFocus)&&(!editingEndState||needsRatings)&&createPortal(<FocusHeaderRatings label={pending||editingEndState?'结束时状态':'当前状态'} value={headerRatingValue} onChange={changeHeaderRating}/>,stateContainer)}
+  {inline&&!showSchedule&&inlineContainer&&createPortal(<div className="focus-header-actions">
    {!editingEndState&&<>
     {!running&&!pending&&phaseControls}
     {timerActions}
    </>}
+   {scheduledBusy&&<button type="button" className="scheduled-background-status" onClick={()=>setScheduledView(true)}>{scheduledStatus.pending?'自动发车待确认':'自动发车仍在进行'} · 返回</button>}
    <p className="focus-header-summary" aria-live="polite">本轮专注累计 {pomodoroRoundCount(timer,now)} 个番茄</p>
   </div>,inlineContainer)}
-  {inline&&confirmationContainer&&(pending||editingEndState)&&createPortal(<section className="card focus-confirmation-card" aria-label="专注确认">
+  {inline&&!showSchedule&&confirmationContainer&&(pending||editingEndState)&&createPortal(<section className="card focus-confirmation-card" aria-label="专注确认">
    {editingEndState?followupPanel:<>
     <div className="card-title"><h2>本轮专注回顾</h2>{timer.goal&&<span>{timer.goal}</span>}</div>
     <div className="focus-confirmation-fields">
@@ -779,7 +710,7 @@ export default function PomodoroTimer({available,categories,recordFocus,plannedT
     {recordError===pendingId&&<p className="form-error" role="alert">专注记录保存失败，请重试。</p>}
    </>}
   </section>,confirmationContainer)}
-  {inline&&intentContainer&&createPortal(<FocusIntentCard history={intentHistory} today={today} blocked={running||Boolean(pending)||editingEndState} onStart={startIntent} onExpandTodos={onExpandTodos} plannedTodos={plannedTodos} quickTodos={quickTodos} categories={categories} previousFocus={previousFocus} activeIntent={activeIntent}/>,intentContainer)}
+  {inline&&!showSchedule&&intentContainer&&createPortal(<FocusIntentCard history={intentHistory} today={today} blocked={running||Boolean(pending)||editingEndState||scheduledBusy} onStart={startIntent} onExpandTodos={onExpandTodos} plannedTodos={plannedTodos} quickTodos={quickTodos} categories={categories} previousFocus={previousFocus} activeIntent={activeIntent}/>,intentContainer)}
   <dialog ref={dialog} {...backdropDismiss} className={`modal pomodoro-dialog${showFocusMode?' pomodoro-focus-mode':''}`}
    aria-labelledby={showFocusMode?undefined:'pomodoro-title'} aria-label={showFocusMode?'全屏专注':undefined}
    onClose={exitFocusMode} onCancel={event=>{if(showFocusMode){event.preventDefault();exitFocusMode()}}}>

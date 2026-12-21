@@ -1536,3 +1536,43 @@ button.project-tree-title{padding:0;border:0;background:none;box-shadow:none;cur
  .focus-intent-head,.focus-intent-saved{font-size:12px}
  .focus-intent-input>input{padding:8px 6px;font-size:13px}
 }
+
+/* Wall-clock Pomodoro departures */
+.focus-view-tabs{display:flex;gap:4px;width:max-content;max-width:100%;padding:3px;border:1px solid #34435d;border-radius:9px;background:#111a29;margin-bottom:13px}
+.focus-view-tabs button{border:0;border-radius:6px;padding:7px 13px;background:transparent;color:#a9b6cc;font-size:13px;font-weight:600;white-space:nowrap}
+.focus-view-tabs button[aria-pressed=true]{background:#302745;color:#e2d5ff}
+.scheduled-clock{--schedule-accent:#ff7868;color:var(--schedule-accent)}
+.scheduled-clock.is-rest{--schedule-accent:#79b7ef}
+.scheduled-clock output{display:block;font-size:clamp(34px,4.6vw,60px);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.scheduled-clock-meta{display:flex;align-items:center;gap:16px;margin-top:12px;color:#a9b6cc;font-size:13px;flex-wrap:wrap}
+.scheduled-clock-meta time{font-variant-numeric:tabular-nums;color:#7788a1}
+.scheduled-actions{display:grid;justify-items:end;gap:9px}
+.scheduled-status{font-size:12px;color:#a9b6cc}.scheduled-status.is-aboard{color:#8bd5bc}
+.scheduled-board{background:#ff7868;color:#261b21}.scheduled-board:hover{background:#ff9588}
+.scheduled-title{display:flex;align-items:center;gap:7px}.scheduled-card .card-title{margin-bottom:18px}
+.scheduled-current{background:#111a29;border:1px solid #34435d;border-radius:12px;padding:20px}
+.scheduled-current-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.scheduled-current-heading>div{display:grid;gap:6px}.scheduled-current-heading>div>span{color:#a9b6cc;font-size:12px}
+.scheduled-current-heading strong{font-size:25px;font-variant-numeric:tabular-nums;letter-spacing:-.4px}
+.scheduled-phase{font-size:13px;font-weight:600;padding:6px 10px;border-radius:7px;background:#ff78681c;color:#ff978a;white-space:nowrap}.scheduled-phase.is-rest{background:#79b7ef1c;color:#8ac4f1}
+.scheduled-track{position:relative;display:grid;grid-template-columns:5fr 1fr;gap:3px;height:12px;border-radius:6px;margin-top:22px;background:#253248}
+.scheduled-track-focus{background:#ff7868;border-radius:6px 0 0 6px;opacity:.6}.scheduled-track-rest{background:#79b7ef;border-radius:0 6px 6px 0;opacity:.75}
+.scheduled-track-marker{position:absolute;top:-4px;bottom:-4px;width:3px;border-radius:2px;background:#f2f4fa;transform:translateX(-50%);box-shadow:0 0 0 2px #111a29}
+.scheduled-track-labels{position:relative;display:flex;justify-content:space-between;font-size:11px;color:#a9b6cc;margin-top:9px;font-variant-numeric:tabular-nums}.scheduled-track-labels span:nth-child(2){position:absolute;left:83.333%;transform:translateX(-100%)}
+.scheduled-intention{display:grid;gap:7px;margin-top:18px}.scheduled-intention>label{color:#a9b6cc;font-size:13px;font-weight:600}
+.scheduled-intention-fields{display:grid;grid-template-columns:minmax(0,1fr) 37px minmax(90px,auto);gap:8px}.scheduled-intention-fields :is(input,select){min-width:0;width:100%;background:#111a29;color:#e7ecf6;border:1px solid #34435d;border-radius:8px;padding:10px;color-scheme:dark;font-size:13px}.scheduled-intention-fields :is(input,select):focus-visible{outline:1px solid #a78bfa}.scheduled-intention-fields :disabled{opacity:.7}
+.scheduled-confirm{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;margin-top:16px;background:#ff786812;border:1px solid #a95c58;border-radius:10px}.scheduled-confirm>div{display:grid;gap:5px}.scheduled-confirm strong{font-size:14px;color:#ff978a}.scheduled-confirm small{color:#a9b6cc;font-size:11px}.scheduled-message{color:#a9b6cc;font-size:13px}
+.scheduled-upcoming{margin-top:20px}.scheduled-upcoming h3{margin:0 0 7px;font-size:13px;color:#a9b6cc}.scheduled-upcoming>div{display:grid;grid-template-columns:8px 62px 1fr;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid #27334a;font-size:13px}.scheduled-upcoming time{font-weight:600;font-variant-numeric:tabular-nums}.scheduled-upcoming>div>span:last-child{color:#8494ad}.scheduled-next-dot{width:7px;height:7px;border-radius:50%;background:#ff7868}
+@media(max-width:650px){.scheduled-current{padding:14px}.scheduled-current-heading strong{font-size:21px}.scheduled-intention-fields{grid-template-columns:minmax(0,1fr) 36px minmax(74px,100px)}.scheduled-card .card-title{flex-wrap:wrap}.scheduled-actions{justify-items:start}}
+
+.scheduled-confirm-goal{display:grid;place-items:center;padding:0;min-width:0;color:#99d9c1}.scheduled-confirm-goal:disabled{color:#8b9bb4}.scheduled-goal-trail{color:#b9c7d9;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.scheduled-completed{margin-top:18px}.scheduled-completed h3{font-size:13px;color:#a9b6cc;margin:0 0 7px}.scheduled-completed>div{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid #27334a;font-size:13px;overflow-wrap:anywhere}.scheduled-completed time{color:#a9b6cc;font-variant-numeric:tabular-nums}
+
+.scheduled-intention-fields .scheduled-goal-input>input{padding-right:34px}.scheduled-intention-fields .scheduled-goal-input:has(.pomodoro-goal-picker)>input{padding-right:64px}
+
+.scheduled-rating-followup{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;border:1px solid #34435d;border-radius:10px;background:#111a29;padding:13px;margin-top:12px}.scheduled-rating-followup .actions{margin:0}.scheduled-rating-followup .form-error{flex-basis:100%}.scheduled-saved-ratings{display:block;color:#a9b6cc;margin-top:4px;font-size:12px}
+
+.scheduled-background-status{background:transparent;border:0;color:#ff978a;text-decoration:underline;text-underline-offset:3px;padding:3px 0;font-size:12px;cursor:pointer}
+
+.scheduled-home-reminder{border-color:#527c71;color:#a4dfc4;background:#193832;font-size:12px;font-weight:600;white-space:nowrap}.scheduled-home-reminder strong{font-variant-numeric:tabular-nums;font-weight:700}.scheduled-home-reminder:is(:hover,:focus-visible){background:#24483e;border-color:#8bd5bc}
+
+.scheduled-pixel-scene{display:block;width:100%;height:auto;aspect-ratio:300/88;margin:17px 0 0;border:1px solid #34485b;border-radius:8px;background:#17283e;image-rendering:pixelated}.scheduled-pixel-scene+.scheduled-track{margin-top:13px}

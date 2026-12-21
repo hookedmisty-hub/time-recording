@@ -1,4 +1,4 @@
-import {initialPomodoro,POMODORO_CONFIRM_MS,readPomodoro,savePomodoroHistory,settlePomodoro,updatePomodoro} from './pomodoro.js'
+import {hasFocusState,initialPomodoro,POMODORO_CONFIRM_MS,readPomodoro,readPomodoroHistory,savePomodoroHistory,scheduledFocusHistory,settlePomodoro,updatePomodoro} from './pomodoro.js'
 import {duePomodoroCue,playPomodoroCue} from './pomodoroAudio.js'
 
 export const POMODORO_TIMER_KEY='time-recording-pomodoro-shared-v1'
@@ -140,5 +140,27 @@ export function createPomodoroStore({local=availableStorage('localStorage'),sess
   return locks&&local?locks.request(POMODORO_TIMER_KEY,apply):Promise.resolve().then(apply)
  }
 
- return {getSnapshot,subscribe,transact,historyFailed:()=>historyFailed}
+ function confirmScheduledFocus(session,recordFocus){
+  const apply=()=>{
+   // A departure has a stable ID across tabs; confirming the same train twice does not add records.
+   const previous=local?readPomodoroHistory(local):undefined
+   if(previous?.sessions?.[session.id]&&previous.attempts?.[session.id]?.status==='confirmed')return
+   recordFocus({...session,confirmedAt:session.finishedAt},session.goal,session.categoryId)
+   saveHistory(scheduledFocusHistory(session))
+   if(historyFailed)throw new Error('番茄记录保存失败')
+  }
+  return locks&&local?locks.request(POMODORO_TIMER_KEY,apply):Promise.resolve().then(apply)
+ }
+
+ function saveScheduledRatings(id,focusState){
+  const apply=()=>{
+   const detail=local?readPomodoroHistory(local)?.attempts?.[id]:undefined
+   if(detail?.status!=='confirmed'||!hasFocusState(focusState))throw new Error('番茄状态不可保存')
+   saveHistory({lastFocusAttempt:{id,...detail,focusState,focusStateUpdatedAt:Math.max(clock(),(detail.focusStateUpdatedAt??0)+1)}})
+   if(historyFailed)throw new Error('番茄状态保存失败')
+  }
+  return locks&&local?locks.request(POMODORO_TIMER_KEY,apply):Promise.resolve().then(apply)
+ }
+
+ return {getSnapshot,subscribe,transact,confirmScheduledFocus,saveScheduledRatings,historyFailed:()=>historyFailed}
 }

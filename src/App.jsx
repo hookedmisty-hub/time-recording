@@ -26,6 +26,7 @@ import DayReview from './YesterdayReview.jsx'
 import StatisticsViews from './StatisticsViews.jsx'
 import RecordCalendar from './RecordCalendar.jsx'
 import PomodoroTimer, {PomodoroMetric,usePomodoroHistory} from './PomodoroTimer.jsx'
+import {scheduledFocusPageSaved} from './scheduledPomodoro.js'
 import {mergePomodoroHistory,pomodoroHistoryStorageEntries,summarizePomodoroRatings} from './pomodoro.js'
 import {POMODORO_HISTORY_EVENT} from './pomodoroStore.js'
 import useMindfulnessAudio from './useMindfulnessAudio.js'
@@ -182,7 +183,7 @@ function App(){
   const [goalRevision,setGoalRevision]=useState(0)
   const saveRewards=next=>{localStorage.setItem(REWARD_KEY,JSON.stringify(next));setRewards(next)}
   const [restoreSettings,setRestoreSettings]=useState(false)
-  const [tab,setTab]=useState('today')
+  const [tab,setTab]=useState(()=>scheduledFocusPageSaved()?'focus':'today')
   const [focusTimerContainer,setFocusTimerContainer]=useState(null)
   const [focusClockContainer,setFocusClockContainer]=useState(null)
   const [focusStateContainer,setFocusStateContainer]=useState(null)
@@ -512,7 +513,7 @@ function App(){
       aria-pressed={mindfulness.file?mindfulnessActive:undefined} disabled={mindfulness.busy} onClick={mindfulness.toggle}>
       🧘{mindfulnessClock&&<span className="mindfulness-elapsed" aria-hidden="true">{mindfulnessClock}</span>}
      </button>}
-     <PomodoroTimer available={tab==='today'||tab==='planlog'} categories={categories} recordFocus={recordFocus}
+     <PomodoroTimer available={tab==='today'||tab==='planlog'} showScheduledReminder={tab==='today'} onOpenScheduled={()=>setTab('focus')} categories={categories} recordFocus={recordFocus}
       plannedTodos={unfinishedPlannedActivities} quickTodos={unfinishedQuickTodos}
       inline={tab==='focus'} inlineContainer={focusTimerContainer} clockContainer={focusClockContainer} stateContainer={focusStateContainer} confirmationContainer={focusConfirmationContainer}
       intentContainer={focusIntentContainer} intentHistory={pomodoroHistory?.archive} today={today}
