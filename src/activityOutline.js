@@ -93,12 +93,12 @@ export function returnOutlineRow(activities,activityId) {
   })
 }
 
-export function returnedActivity({activity,parent},returnedIds) {
+export function returnedActivity({activity,parent},returnedIds,selected=false) {
   const group=parent?.splitGroup??(parent&&!returnedIds.has(parent.id)?
     {id:parent.id,title:parent.title,...(parent.note?{note:parent.note}:{})}:undefined)
   return resetActivityProgress({...activity,
     outlineParentId:parent?.id??null,outlineGroup:group,splitFrom:group??null,
-  })
+  },selected)
 }
 
 export function resetActivityProgress(activity,selected=false) {

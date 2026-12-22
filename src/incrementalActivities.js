@@ -32,7 +32,7 @@ export function projectTreeTasks(project) {
     if(task.group&&!task.parentId){
       const groupId=`group:${project.id}:${task.group.id}`
       if(!groups.has(groupId)){
-        const group={id:groupId,title:task.group.title,roundIndex:task.roundIndex,parentId:null}
+        const group={id:groupId,title:task.group.title,roundIndex:task.roundIndex,parentId:null,...(task.group.note?{note:task.group.note}:{})}
         groups.set(groupId,group)
         result.push(group)
       }
@@ -95,6 +95,19 @@ export function moveProjectTreeTask(project,id,action) {
     task.parentId=parent.parentId
     destination.forEach((item,i)=>{item.position=i})
   }else return project
+  return withProjectTree(project,tasks)
+}
+
+export function reorderProjectTreeTask(project,id,targetId,after=false) {
+  if(id===targetId)return project
+  const tasks=projectTreeTasks(project)
+  const task=tasks.find(item=>item.id===id)
+  const target=tasks.find(item=>item.id===targetId)
+  if(!task||!target||task.parentId!==target.parentId)return project
+  const siblings=tasks.filter(item=>item.parentId===task.parentId&&item.id!==id).sort((a,b)=>a.position-b.position)
+  const targetIndex=siblings.indexOf(target)
+  siblings.splice(targetIndex+Number(after),0,task)
+  siblings.forEach((item,index)=>{item.position=index})
   return withProjectTree(project,tasks)
 }
 
@@ -224,12 +237,17 @@ export function scheduleProjectTasks(activityPlan,project,taskIds) {
   const existingIds=new Set(existing.map(activity=>activity.id))
   const additions=tasks.filter(task=>!backlogLinks.has(task.id)&&!scheduledLinks.has(task.id)).map(task=>({
     id:crypto.randomUUID(),title:task.title,estimate:1,selected:true,incrementalTaskIds:[task.id],
+    projectNoteTaskId:task.id,note:task.note??'',
   }))
   const records=[...existing.map(activity=>{
     const reset=resetActivityProgress(activity,true)
     const links=incrementalTaskIds(activity)
     const shared=links.some(id=>matching.some(other=>other.id!==activity.id&&incrementalTaskIds(other).includes(id)))
-    return shared?reset:restoreProjectActivityTitle(reset,progress.tasks)
+    if(shared)return reset
+    const restored=restoreProjectActivityTitle(reset,progress.tasks)
+    const task=links.length===1&&!activity.mergeSources?.length&&!activity.parts?.length?progress.tasks.get(links[0]):null
+    if(!task||(!activity.projectNoteTaskId&&activity.note&&task.note!==undefined&&activity.note!==task.note))return restored
+    return {...restored,projectNoteTaskId:task.id,note:task.note??activity.note??''}
   }),...additions]
   if(!records.length)return false
   const recordByTask=new Map()
@@ -276,6 +294,7 @@ export function deleteIncrementalProject(planning,projectId) {
       if(remaining.length)next.incrementalTaskIds=remaining
       else delete next.incrementalTaskIds
     }
+    if(ids.has(next.projectNoteTaskId))delete next.projectNoteTaskId
     if(sourcesChanged)next.mergeSources=nextSources
     return next
   }

@@ -1258,6 +1258,7 @@ button.pomodoro-metric:is(:hover,:focus-visible){border-color:#7664a8}
 .activity-note-text{display:grid;gap:5px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
 .activity-detail-task{display:flex;align-items:baseline;gap:8px;padding:4px 0;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer}
 .activity-task-check{display:inline-grid;place-items:center;width:15px;height:15px;flex:0 0 15px;border:1px solid #7585a1;border-radius:4px}
+.activity-detail-task:disabled{cursor:default}
 .activity-detail-task.is-done{color:#79d6a1}
 .activity-detail-task.is-crossedOut{color:#a3aec2;text-decoration:line-through}
 .activity-inline-split{margin-inline-start:18px;padding:5px 7px;border-radius:7px;background:#111928}
@@ -1381,7 +1382,17 @@ button.pomodoro-metric:is(:hover,:focus-visible){border-color:#7664a8}
 .project-tree-expand{width:16px;flex:0 0 16px;color:#90a0bb}
 .project-tree-mark{display:grid;place-items:center;width:15px;flex:0 0 15px;color:#80c9ab}
 .project-tree-row input[type=checkbox]{width:15px;height:15px;min-height:0;padding:0;margin:0;flex:0 0 15px;accent-color:#77bdaa}
-.project-tree-title{min-width:0;flex:1;overflow-wrap:anywhere;white-space:normal;text-align:left;font-size:12px;color:var(--round-color);font-weight:500}
+.project-tree-title-group{display:flex;align-items:center;gap:5px;flex:1;min-width:0}
+.project-tree-title-group .activity-info-button{color:#8da0ba}
+.project-tree-title-group .activity-info-button:hover{color:#c4b5fd}
+.project-tree-note-editor{min-width:0;padding:5px 8px 12px 25px}
+.project-tree-round-editor{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;margin-bottom:11px;font-size:12px;color:#a9b6cc}
+.project-tree-round-editor>span{flex:none;font-weight:600}
+.project-tree-round-options{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0}
+.project-tree-round-options .project-round-edit-button{font-size:11px;font-weight:600;padding:4px 6px}
+.project-tree-note-editor .activity-note-toolbar label{font-size:12px;color:#a9b6cc;font-weight:600}
+.project-tree-note-editor .activity-note-editor textarea{font-size:12px;line-height:1.5;padding:9px 10px}
+.project-tree-title{min-width:0;flex:0 1 auto;overflow-wrap:anywhere;white-space:normal;text-align:left;font-size:12px;color:var(--round-color);font-weight:500}
 button.project-tree-title{padding:0;border:0;background:none;box-shadow:none;cursor:pointer}
 .project-tree-row .project-tree-title:hover{color:var(--round-color)}
 .project-tree-root .project-tree-title{font-size:13px;font-weight:700}
@@ -1391,6 +1402,12 @@ button.project-tree-title{padding:0;border:0;background:none;box-shadow:none;cur
 .project-tree-row .incremental-task-tomatoes{font-size:10px;flex:none}
 .project-tree-row-tools{display:flex;gap:2px;flex:none;color:#8d9bb4}
 .project-tree-row-tools .icon-btn:hover{color:#d8caff}
+.project-tree-drag-handle{display:grid;place-items:center;flex:none;padding:2px;color:#788aa5;cursor:grab;line-height:1;touch-action:none;user-select:none}
+.project-tree-drag-handle[aria-disabled=true]{opacity:.35;cursor:default}
+.project-tree-drag-handle[aria-disabled=false]:hover{color:#d8caff}
+.project-tree-row.is-dragging{opacity:.5}
+.project-tree-row.drop-before{box-shadow:inset 0 2px 0 #a78bfa}
+.project-tree-row.drop-after{box-shadow:inset 0 -2px 0 #a78bfa}
 .project-tree-edit{display:flex;align-items:center;gap:5px;padding:5px 8px 6px 25px;min-width:0}
 .project-tree-row .project-tree-edit{flex:1;padding:0}
 .project-tree-edit :is(input,textarea){width:0;flex:1;min-width:0;padding:6px 8px;background:#111a29;color:#e9edf5;border:1px solid #64718b;border-radius:6px;font-size:12px;resize:vertical}

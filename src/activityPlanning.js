@@ -1,6 +1,6 @@
 import {flattenDailyOutline,isProjectActivity,outlineRows,outlineBudgetKey,resolvedGroupBudgets,returnedActivity} from './activityOutline.js'
 import {incrementalTaskIds} from './activityMerge.js'
-import {projectTreeTasks} from './incrementalActivities.js'
+import {projectTreeTasks,restoreProjectActivityTitle,withProjectTree} from './incrementalActivities.js'
 
 const ACTIVITY_PREFIX = 'time-recording-activity-plan-v1:'
 const BUDGET_PREFIX = 'time-recording-pomodoro-budget-v1:'
@@ -32,6 +32,7 @@ function checkActivities(items, selected, seen) {
         (item.extra!==undefined&&!natural(item.extra))||
         (item.incrementalTaskIds!==undefined&&(!Array.isArray(item.incrementalTaskIds)||
           !item.incrementalTaskIds.every(id)||new Set(item.incrementalTaskIds).size!==item.incrementalTaskIds.length))||
+        (item.projectNoteTaskId!==undefined&&(!id(item.projectNoteTaskId)||!item.incrementalTaskIds?.includes(item.projectNoteTaskId)))||
         (item.exploratory!==undefined&&typeof item.exploratory!=='boolean')||
         (item.estimateRounds!==undefined&&(!Array.isArray(item.estimateRounds)||
           !item.estimateRounds.every(roundValid)||
@@ -86,7 +87,8 @@ export function validateActivityPlanning(planning) {
         for(const task of round.tasks){
           if(!object(task)||!id(task.id)||taskIds.has(task.id)||!title(task.title)||!optionalGroup(task.group)||
             (task.parentId!=null&&!id(task.parentId))||(task.position!==undefined&&!natural(task.position))||
-            (task.manualDone!==undefined&&typeof task.manualDone!=='boolean'))
+            (task.manualDone!==undefined&&typeof task.manualDone!=='boolean')||
+            (task.note!==undefined&&(typeof task.note!=='string'||task.note.length>2000)))
             throw new Error('多轮活动的任务无效。')
           taskIds.add(task.id)
           projectTasks.set(task.id,task)
@@ -114,8 +116,83 @@ export function validateActivityPlanning(planning) {
   return structuredClone(planning)
 }
 
-export function activitiesForDate(planning, date) {
-  return flattenDailyOutline([...(planning?.backlog??[]),...(planning?.days[date]?.activities??[])])
+function projectNoteTasks(planning) {
+  return new Map((planning?.incrementalActivities??[]).filter(project=>!project.archived)
+    .flatMap(project=>projectTreeTasks(project).map(task=>[task.id,task])))
+}
+
+function noteLinkCounts(activities) {
+  const counts=new Map()
+  for(const activity of activities)for(const id of incrementalTaskIds(activity))counts.set(id,(counts.get(id)??0)+1)
+  return counts
+}
+
+function linkedNoteTask(activity,tasks,counts) {
+  const links=incrementalTaskIds(activity)
+  if(links.length!==1||activity.mergeSources?.length||activity.parts?.length||activity.retainedMerge)return null
+  const task=tasks.get(links[0])
+  if(!task)return null
+  if(activity.projectNoteTaskId===task.id)return task
+  // Older scheduled activities can opt into shared details when their note is still empty or matches the project.
+  if(activity.projectNoteTaskId||activity.splitFrom||counts.get(task.id)!==1)return null
+  return !activity.note||task.note===undefined||activity.note===task.note?task:null
+}
+
+function withProjectNote(activity,task) {
+  if(!task||task.note===undefined)return activity
+  if(activity.note===task.note&&activity.projectNoteTaskId===task.id)return activity
+  return {...activity,projectNoteTaskId:task.id,note:task.note}
+}
+
+export function activitiesForDate(planning,date,today=date) {
+  const activities=flattenDailyOutline([...(planning?.backlog??[]),...(planning?.days[date]?.activities??[])])
+  if(date<today)return activities
+  const tasks=projectNoteTasks(planning),counts=noteLinkCounts(activities)
+  return activities.map(activity=>withProjectNote(activity,linkedNoteTask(activity,tasks,counts)))
+}
+
+// Keep a project's detail and its scheduled copies consistent in the same planning save.
+// Historical review snapshots remain as they were on that date.
+export function synchronizeProjectActivityNotes(previous,next,today) {
+  const oldTasks=projectNoteTasks(previous)
+  const nextTasks=projectNoteTasks(next)
+  if(!nextTasks.size)return next
+  const edits=new Map()
+  for(const [date,day] of Object.entries(next.days)){
+    const oldActivities=previous?.days[date]?.activities??[]
+    if(!day.activities||day.activities===oldActivities)continue
+    const oldById=new Map(oldActivities.map(activity=>[activity.id,activity]))
+    const oldCounts=noteLinkCounts(oldActivities)
+    for(const activity of day.activities){
+      const old=oldById.get(activity.id)
+      if(!old||old.note===activity.note)continue
+      const task=linkedNoteTask(old,oldTasks,oldCounts)
+      if(!task||!nextTasks.has(task.id))continue
+      const oldNote=date>=today?task.note??old.note??'':old.note??''
+      if((activity.note??'')!==oldNote)edits.set(task.id,activity.note??'')
+    }
+  }
+  const incrementalActivities=edits.size?next.incrementalActivities.map(project=>{
+    const tasks=projectTreeTasks(project)
+    if(project.archived||!tasks.some(task=>edits.has(task.id)))return project
+    return withProjectTree(project,tasks.map(task=>edits.has(task.id)?{...task,note:edits.get(task.id)}:task))
+  }):next.incrementalActivities
+  const tasks=projectNoteTasks({...next,incrementalActivities})
+  const updateActivities=activities=>{
+    const counts=noteLinkCounts(activities)
+    return activities.map(activity=>{
+      const linked=linkedNoteTask(activity,tasks,counts)
+      if(linked)return withProjectNote(activity,linked)
+      const former=linkedNoteTask(activity,oldTasks,counts)
+      // A legacy daily-only note is not overwritten when the project first adds its own note.
+      if(!former||(!activity.projectNoteTaskId&&activity.note&&former.note===undefined))return activity
+      return withProjectNote(activity,tasks.get(former.id))
+    })
+  }
+  return {...next,incrementalActivities,backlog:updateActivities(next.backlog),
+    days:Object.fromEntries(Object.entries(next.days).map(([date,day])=>[date,date>=today&&day.activities?{
+      ...day,activities:updateActivities(day.activities),
+    }:day]))}
 }
 
 export function patchPlanningDay(planning, date, patch) {
@@ -175,10 +252,15 @@ export function updateActivityGroup(planning,groupId,patch) {
 
 export function returnUnfinishedActivities(planning,today) {
   if(!planning)return planning
-  const backlog=[...planning.backlog]
   const days={...planning.days}
+  const todayActivities=days[today]?.activities??[]
+  const projectTasks=new Map((planning.incrementalActivities??[]).flatMap(project=>projectTreeTasks(project).map(task=>[task.id,task])))
+  const scheduledLinks=new Set(Object.entries(days).filter(([date])=>date>=today)
+    .flatMap(([,day])=>(day.activities??[]).flatMap(incrementalTaskIds)))
+  const carried=[]
   let changed=false
-  for(const date of Object.keys(days).sort()){
+  // Prefer an existing later arrangement if a project activity was already scheduled again.
+  for(const date of Object.keys(days).sort().reverse()){
     const day=days[date]
     if(date>=today||day.reviewActivities||!day.activities?.length)continue
     const rows=outlineRows(day.activities)
@@ -196,13 +278,25 @@ export function returnUnfinishedActivities(planning,today) {
     if(!unfinished.size)continue
     days[date]={...day,reviewActivities:day.activities,reviewGroupBudgets:day.groupBudgets??{},
       activities:day.activities.filter(activity=>!unfinished.has(activity.id))}
-    // A project activity can be selected again from its project tree. Only ordinary activities return to the backlog.
-    const backlogRows=rows.filter(row=>unfinished.has(row.activity.id)&&!isProjectActivity(row.activity))
-    const backlogIds=new Set(backlogRows.map(row=>row.activity.id))
-    backlog.push(...backlogRows.map(row=>returnedActivity(row,backlogIds)))
+    const candidates=rows.filter(row=>unfinished.has(row.activity.id)&&
+      (!isProjectActivity(row.activity)||!incrementalTaskIds(row.activity).every(id=>scheduledLinks.has(id))))
+    const carriedIds=new Set(candidates.map(row=>row.activity.id))
+    const counts=noteLinkCounts(day.activities)
+    const block=candidates.map(row=>{
+      const reset=returnedActivity(row,carriedIds,true)
+      const links=incrementalTaskIds(reset)
+      // A day's custom title remains in the review; restore the original project title for a direct project activity.
+      return links.length===1&&(reset.projectNoteTaskId===links[0]||counts.get(links[0])===1)?
+        restoreProjectActivityTitle(reset,projectTasks):reset
+    })
+    for(const activity of block)for(const id of incrementalTaskIds(activity))scheduledLinks.add(id)
+    carried.unshift(...block)
     changed=true
   }
-  return changed?{...planning,backlog,days}:planning
+  if(!changed)return planning
+  const next={...planning,days}
+  if(!carried.length)return next
+  return updatePlannedActivities(next,today,[...planning.backlog,...carried,...todayActivities])
 }
 
 export function readLegacyActivityPlanning(storage) {

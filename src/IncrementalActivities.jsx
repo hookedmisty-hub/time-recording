@@ -46,7 +46,8 @@ export function ProjectTaskPicker({activityPlan,onOpenProjects}) {
       <div className="project-picker-body">
         {current.progress.tasks.size?<><ProjectActivityTree key={current.project.id} project={current.project} progress={current.progress} selected={selected} scheduleDate={activityPlan.date}
           onSelect={(id,checked)=>setSelected(old=>checked?[...old,id]:old.filter(item=>item!==id))} onSchedule={ids=>schedule(current.project,ids)}
-          onToggleDone={(id,done)=>toggleDone(current.project,id,done)}/>
+          onToggleDone={(id,done)=>toggleDone(current.project,id,done)}
+          onDetailsChange={next=>activityPlan.savePlanning({...activityPlan.planning,incrementalActivities:projects.map(project=>project.id===next.id?next:project)})}/>
           <div className="project-picker-actions"><button type="button" className="secondary" disabled={!chosen.length}
             onClick={()=>schedule(current.project,chosen)}>选入今日顺序{chosen.length?`（${chosen.length}）`:''}</button></div></>:<p className="activity-planner-empty">暂无可选活动。请在项目管理中补充规划。</p>}
       </div>

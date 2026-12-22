@@ -1,10 +1,11 @@
 import {Fragment,useEffect,useRef,useState} from 'react'
 import {flushSync} from 'react-dom'
+import {calendarDate} from './historyCalendar.js'
 import {ArrowDown,ArrowRight,ArrowUp,ArrowUpToLine,Check,ChevronDown,ChevronRight,Compass,CornerUpLeft,Flag,FolderOpen,GitFork,IndentDecrease,IndentIncrease,Info,ListOrdered,Plus,Trash2,X} from 'lucide-react'
 import ActivityDetails from './ActivityDetails.jsx'
 import PomodoroBudget from './PomodoroBudget.jsx'
 import {estimatePomodoroBudget,selectedBudgetHours} from './pomodoroBudget.js'
-import {activitiesForDate,emptyBudget,emptyPlanning,patchPlanningDay,updateActivityGroup,updatePlannedActivities} from './activityPlanning.js'
+import {activitiesForDate,emptyBudget,emptyPlanning,patchPlanningDay,synchronizeProjectActivityNotes,updateActivityGroup,updatePlannedActivities} from './activityPlanning.js'
 import {combineActivities,completedMergeSlots,incrementalTaskIds,KEEP_MERGED,restoreMergedActivities,splitSource} from './activityMerge.js'
 import {parseBulkActivities} from './activityBulk.js'
 import {isProjectActivity,moveOutlineRow,outlineRows,outlineBudgetKey,plannedOutlineBudgets,resolvedGroupBudgets,resetActivityProgress,returnOutlineRow,totalPlannedPomodoros} from './activityOutline.js'
@@ -26,11 +27,12 @@ export function summarizeDailyTodos(quickTodos, plannedRows) {
 
 export function useDailyActivities(date,planning,onPlanningChange) {
   const [error,setError] = useState(null)
-  const activities = activitiesForDate(planning,date)
+  const today=calendarDate()
+  const activities = activitiesForDate(planning,date,today)
   const day = planning?.days[date]
   const savePlanning = next => {
     try {
-      onPlanningChange(next)
+      onPlanningChange(synchronizeProjectActivityNotes(planning,next,today))
       setError(null)
       return true
     } catch {

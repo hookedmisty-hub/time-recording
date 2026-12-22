@@ -28,7 +28,7 @@ export default function ActivityDetails({activity,onUpdate,note,onNoteChange}){
       const [,prefix,mark,suffix,text]=task
       const status=taskStates[mark.toLowerCase()]
       return <button key={index} type="button" className={`activity-detail-task is-${status.className}`}
-        aria-label={`${text}，${status.label}`} onClick={()=>onUpdate({note:lines.map((value,lineIndex)=>
+        aria-label={`${text}，${status.label}`} disabled={!onUpdate} onClick={()=>onUpdate?.({note:lines.map((value,lineIndex)=>
           lineIndex===index?prefix+status.next+suffix+text:value).join('\n')})}>
         <span className="activity-task-check" aria-hidden="true">{status.className==='done'&&<Check size={12}/>}</span>
         <span>{text}</span>
